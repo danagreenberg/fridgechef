@@ -5,7 +5,7 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     coverage: {
       provider: 'v8',
-      include: ['site/logic.js'],
+      include: ['site/logic.js', 'netlify/functions/**/*.mjs'],
       reporter: ['text', 'html', 'json-summary'],
       // PRD target for business logic: 85%+ statements & branches
       thresholds: { statements: 85, branches: 85, functions: 85, lines: 85 }

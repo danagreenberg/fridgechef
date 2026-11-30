@@ -1,10 +1,12 @@
 # FridgeChef — client-only demo
 
 Lean demo of the FridgeChef flow (fridge scan → shopping list → agent fills the cart).
-No server, no AI, no DB — all logic runs in the browser with demo data.
+Logic runs in the browser with demo data; the backend is being added step by step
+as Netlify Functions (`/api/health` is the first one).
 
 - `site/` — the app (static: `index.html`, `app.js`, `logic.js`, `styles.css`)
-- `tests/` — Vitest unit tests for `site/logic.js`
+- `netlify/functions/` — serverless API (`/api/*`), the only path to the backend
+- `tests/` — Vitest unit tests
 
 ```bash
 npm install
