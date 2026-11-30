@@ -1,0 +1,371 @@
+/* FridgeChef — client-only demo. No server, no AI, no DB: all detection, prices and promos are fixed demo data. */
+import * as L from './logic.js';
+(function () {
+  'use strict';
+
+  // ---------- Demo data (mirrors the PRD scenarios) ----------
+  var FULL_FRIDGE = [
+    { name: 'חלב 3%', cat: 'חלב וביצים', qty: 2 },
+    { name: 'ביצים L', cat: 'חלב וביצים', qty: 1 },
+    { name: "קוטג' 5%", cat: 'חלב וביצים', qty: 1 },
+    { name: 'גבינה צהובה', cat: 'חלב וביצים', qty: 1 },
+    { name: 'פרמזן', cat: 'חלב וביצים', qty: 1 },
+    { name: 'חמאה', cat: 'חלב וביצים', qty: 1 },
+    { name: 'יוגורט', cat: 'חלב וביצים', qty: 4 },
+    { name: 'עגבניות שרי', cat: 'ירקות ופירות', qty: 1 },
+    { name: 'מלפפונים', cat: 'ירקות ופירות', qty: 6 },
+    { name: 'גזר', cat: 'ירקות ופירות', qty: 1 },
+    { name: 'תפוזים', cat: 'ירקות ופירות', qty: 6 },
+    { name: 'לימון', cat: 'ירקות ופירות', qty: 2 },
+    { name: 'מים מוגזים', cat: 'משקאות', qty: 3 }
+  ];
+  // What the "empty fridge" scan finds (fixed for the demo)
+  var EMPTY_FRIDGE = { "קוטג' 5%": 1, 'פרמזן': 1, 'חמאה': 1, 'מלפפונים': 2, 'לימון': 1, 'מים מוגזים': 1 };
+
+  // Photo tags (percent positions over the demo photo)
+  var TAGS = [
+    { name: 'גבינה צהובה', r: 26, t: 44 },
+    { name: 'עגבניות שרי', r: 21, t: 56 },
+    { name: 'מים מוגזים', r: 67, t: 65 },
+    { name: 'גזר', r: 31, t: 75 },
+    { name: 'תפוזים', r: 15, t: 84 }
+  ];
+
+  // Purchase history for the habit rule: ordered >= 2 times and >= 80% of avg interval passed
+  var HISTORY = [
+    { name: 'נייר סופג', times: 3, avgDays: 14, daysSince: 15 },
+    { name: 'פסטה פנה', times: 2, avgDays: 14, daysSince: 12 },
+    { name: 'קפה שחור', times: 1, avgDays: 0, daysSince: 7 }
+  ];
+  var HABIT_RATIO = L.HABIT_RATIO;
+
+  var RECIPES = [
+    { id: 'pasta', title: 'פסטה שמנת פטריות', minutes: 20, ing: ['חמאה', 'פרמזן', 'שמנת לבישול', 'פטריות', 'פסטה פנה'] },
+    { id: 'shakshuka', title: 'שקשוקה', minutes: 25, ing: ['ביצים L', 'עגבניות שרי', 'בצל', 'פלפל אדום'] },
+    { id: 'salad', title: 'סלט ירקות', minutes: 10, ing: ['מלפפונים', 'עגבניות שרי', 'לימון'] }
+  ];
+
+  // Demo catalog. First candidate = preferred product. promo = { qty, price } means "qty for price".
+  var CATALOG = {
+    'חלב 3%': [{ t: 'חלב 3% תנובה 1 ל׳', p: 6.9 }, { t: 'חלב 3% טרה 1 ל׳', p: 6.5 }],
+    'ביצים L': [{ t: 'ביצים L מארז 12', p: 13.9 }],
+    'גבינה צהובה': [{ t: 'גבינה צהובה עמק 200 גר׳', p: 15.9, out: true }, { t: 'גבינה צהובה גלבוע 200 גר׳', p: 14.5 }],
+    'יוגורט': [{ t: 'יוגורט 150 גר׳', p: 4.2, promo: { qty: 4, price: 12 } }],
+    'עגבניות שרי': [{ t: 'עגבניות שרי 500 גר׳', p: 9.9 }],
+    'מלפפונים': [{ t: 'מלפפון (יח׳)', p: 1.2 }],
+    'גזר': [{ t: 'גזר 1 ק״ג', p: 5.9 }],
+    'תפוזים': [{ t: 'תפוז (יח׳)', p: 1.5 }],
+    'לימון': [{ t: 'לימון (יח׳)', p: 1.4 }],
+    'מים מוגזים': [{ t: 'מים מוגזים 1.5 ל׳', p: 4.5, promo: { qty: 2, price: 7 } }],
+    'שמנת לבישול': [{ t: 'שמנת לבישול 15% 250 מ״ל', p: 11, promo: { qty: 2, price: 18 } }],
+    'פטריות': [{ t: 'פטריות שמפיניון 250 גר׳', p: 8.9 }],
+    'פסטה פנה': [{ t: 'פסטה פנה 500 גר׳', p: 7.9 }, { t: 'פסטה פנה (מותג אחר) 500 גר׳', p: 6.9 }],
+    'נייר סופג': [{ t: 'נייר סופג 6 גלילים', p: 19.9 }],
+    'קפה שחור': [{ t: 'קפה שחור 100 גר׳', p: 12.9, promo: { qty: 2, price: 22 } }],
+    'בצל': [{ t: 'בצל 1 ק״ג', p: 4.9 }],
+    'פלפל אדום': [{ t: 'פלפל אדום 1 ק״ג', p: 9.9 }],
+    "קוטג' 5%": [{ t: "קוטג' 5% 250 גר׳", p: 5.9 }],
+    'פרמזן': [{ t: 'פרמזן 100 גר׳', p: 16.9 }],
+    'חמאה': [{ t: 'חמאה 200 גר׳', p: 8.9 }]
+  };
+  var STORES = ['שופרסל אונליין', 'רמי לוי', 'ויקטורי'];
+
+  // ---------- State ----------
+  var KEY = 'fridgechef-demo-v1';
+  var initial = function () {
+    return {
+      onboarded: false, onboard: 'photo', store: STORES[0], baseline: [],
+      tab: 'home', view: null, scan: 'camera', darkPhoto: false, scanned: false,
+      list: [], recipeTab: 'fridge', lastSavings: null, cartBuilt: false, photoUrl: null, blockSite: false
+    };
+  };
+  var S = load() || initial();
+  S.view = null; S.photoUrl = null; S.darkPhoto = false; S.blockSite = false; // transient; edge cases only happen for real, not by toggle
+  var agentTimer = null;
+  var agent = null;
+
+  function load() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+  function save() { try { var c = Object.assign({}, S, { view: null, photoUrl: null }); localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
+
+  // ---------- Core logic lives in logic.js (covered by tests) ----------
+  var norm = L.norm;
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(n) { return '₪' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, ''); }
+  var missingItems = L.missingItems;
+  function currentFridge() {
+    if (S.scanned) return EMPTY_FRIDGE;
+    var m = {}; S.baseline.forEach(function (b) { m[b.name] = b.qty; }); return m;
+  }
+  function habitSuggestions() { return L.habitSuggestions(HISTORY, S.list, HABIT_RATIO); }
+  function invalidateCart() { if (S.cartBuilt || agent) { S.cartBuilt = false; agent = null; clearInterval(agentTimer); } }
+  function addItem(name, qty, source) { L.addItem(S.list, name, qty, source); invalidateCart(); }
+  function recipeStatus(r) { return L.recipeStatus(r, currentFridge()); }
+  function bestDeal(item) { return L.bestDeal(item, CATALOG); }
+
+  // ---------- Icons ----------
+  var IC = {
+    cam: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    home: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7 M5 10v10h14V10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>',
+    book: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M9 8h6 M9 12h6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>',
+    list: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11 M9 12h11 M9 18h11 M4.5 6h.5 M4.5 12h.5 M4.5 18h.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    cart: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 7H6.3 M9 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M17 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    back: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    chev: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+  var PHOTO = 'assets/fridge.jpg';
+  var CREDIT = '<span class="credit">Photo: W.carter · CC BY-SA 4.0</span>';
+
+  // ---------- Views ----------
+  function viewOnboard() {
+    var img = S.photoUrl || PHOTO;
+    var tags = S.onboard === 'done' ? TAGS.map(function (t, i) {
+      return '<span class="tag" style="right:' + t.r + '%;top:' + t.t + '%;animation-delay:' + (i * 0.12) + 's"><i></i>' + esc(t.name) + '</span>';
+    }).join('') : '';
+    var sheet;
+    if (S.onboard === 'photo') {
+      sheet = '<h2>צלמי את המקרר המלא</h2><p class="muted">ממנו נבנה מלאי הבסיס של הבית.</p>' +
+        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
+        '<button class="btn" data-a="detect">זיהוי המוצרים</button>';
+    } else if (S.onboard === 'detecting') {
+      sheet = '<h2>מזהה מוצרים…</h2><p class="muted">בדמו הזיהוי קבוע ולא נשלח לשום שרת.</p>';
+    } else {
+      sheet = '<h2>' + FULL_FRIDGE.length + ' מוצרים זוהו</h2><div class="chips">' +
+        FULL_FRIDGE.map(function (f) { return '<span>' + esc(f.name) + (f.qty > 1 ? ' ×' + f.qty : '') + '</span>'; }).join('') + '</div>' +
+        '<div><div class="muted" style="margin-bottom:6px">רשת</div><div class="chips">' +
+        STORES.map(function (s) { return '<button class="mini' + (s === S.store ? ' pop' : '') + '" style="margin:0" data-a="store" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div></div>' +
+        '<button class="btn" data-a="saveBaseline">שמירת מלאי הבסיס</button>';
+    }
+    return '<div class="screen"><div class="photo"><img src="' + esc(img) + '" alt="מקרר פתוח ומלא">' +
+      '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span><span style="color:#fff;font-size:12px;font-weight:600;direction:ltr">1 / 2</span></div>' +
+      tags + (S.photoUrl ? '' : CREDIT) + (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') +
+      '</div><div class="sheet">' + sheet + '</div></div>';
+  }
+
+  function header(title, extra) {
+    return '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span><button class="chip" data-a="cycleStore" title="החלפת רשת">' + esc(S.store) + '</button></div>' +
+      (title ? '<h2>' + title + '</h2>' : '') + (extra || '') + '</header>';
+  }
+  function nav() {
+    var tabs = [['home', 'בית', IC.home], ['recipes', 'מתכונים', IC.book], ['list', 'רשימה', IC.list], ['cart', 'סל', IC.cart]];
+    return '<nav class="nav">' + tabs.map(function (t) {
+      return '<button class="' + (S.tab === t[0] ? 'on' : '') + '" data-a="tab" data-v="' + t[0] + '"><span class="ic">' + t[2] + '</span>' + t[1] + '</button>';
+    }).join('') + '</nav>';
+  }
+
+  function viewHome() {
+    var habits = habitSuggestions().length;
+    var missingCount = missingItems(S.baseline, EMPTY_FRIDGE).length;
+    var steps = [
+      { t: 'סריקת מקרר', d: S.scanned ? 'נמצאו ' + missingCount + ' חסרים מול מלאי הבסיס' : 'מצלמים את המקרר שהתרוקן', done: S.scanned, a: 'openScan', cta: 'סריקת מקרר' },
+      { t: 'בדיקת הרשימה', d: S.scanned ? S.list.length + ' פריטים · אפשר להוסיף ידנית, מהרגלים וממתכונים' : 'חוסרים, הרגלים ומתכונים ברשימה אחת', done: S.cartBuilt, a: 'tab', v: 'list', cta: 'מעבר לרשימה' },
+      { t: 'סל משתלם ותשלום', d: S.cartBuilt ? 'העגלה מוכנה — מאשרים ומשלמים באתר הרשת' : 'הסוכן ממלא עגלה עם המבצעים, ואת מאשרת', done: false, a: S.cartBuilt ? 'tab' : 'buildCart', v: 'cart', cta: S.cartBuilt ? 'לעגלה המוכנה' : 'בניית סל משתלם' }
+    ];
+    var cur = 0; while (cur < steps.length - 1 && steps[cur].done) cur++;
+    var stepper = steps.map(function (st, i) {
+      var isCur = i === cur, mark = st.done ? '✓' : String(i + 1);
+      return '<div style="display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;' + (isCur ? 'background:var(--pop)' : '') + '">' +
+        '<span style="flex-shrink:0;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;' +
+        (st.done ? 'background:var(--dark);color:var(--pop)' : isCur ? 'background:var(--dark);color:#fff' : 'background:var(--soft);color:var(--muted)') + '">' + mark + '</span>' +
+        '<span style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px;' + (!st.done && !isCur ? 'color:var(--muted)' : '') + '">' + st.t + '</b><span style="font-size:12.5px;color:' + (isCur ? 'var(--dark)' : 'var(--muted)') + '">' + esc(st.d) + '</span></span></div>';
+    }).join('');
+    var c = steps[cur];
+    var cta = '<button class="btn" data-a="' + c.a + '"' + (c.v ? ' data-v="' + c.v + '"' : '') + '>' + c.cta + '</button>';
+    return '<div class="screen">' + header('הקנייה הבאה שלך') + '<div class="scroll">' +
+      '<div class="card" style="display:flex;flex-direction:column;gap:4px;padding:8px">' + stepper + '<div style="padding:8px 4px 4px">' + cta + '</div></div>' +
+      '<div class="kpis" style="grid-template-columns:repeat(3,1fr)">' +
+      '<div class="card kpi" style="padding:12px"><b>' + S.baseline.length + '</b><span class="muted">במלאי הבסיס</span></div>' +
+      '<div class="card kpi" style="padding:12px"><b>' + habits + '</b><span class="muted">הצעות מהרגלים</span></div>' +
+      '<div class="card kpi" style="padding:12px"><b style="font-size:20px">' + (S.lastSavings != null ? money(S.lastSavings) : '—') + '</b><span class="muted">חיסכון אחרון</span></div></div>' +
+      '<button class="rowlink" data-a="tab" data-v="recipes"><span><span class="muted" style="display:block;font-weight:400">רעיון לארוחה?</span>מתכונים ממה שיש במקרר</span>' + IC.chev + '</button>' +
+      '<button class="link" data-a="rebaseline" style="align-self:center">המקרר המלא השתנה? צילום מלאי בסיס מחדש</button>' +
+      '</div>' + nav() + '</div>';
+  }
+
+  function viewScan() {
+    var body = '';
+    var img = S.photoUrl || PHOTO;
+    if (S.scan === 'result') {
+      var miss = missingItems(S.baseline, EMPTY_FRIDGE);
+      body = '<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>' + miss.length + ' חסרים</h2><span class="muted">מול מלאי הבסיס</span></div>' +
+        '<div>' + miss.map(function (m) { return '<div class="line"><span class="name">' + esc(m.name) + '</span><span class="muted" style="margin-right:auto">חסר ' + m.qty + '</span></div>'; }).join('') + '</div>' +
+        '<button class="btn" data-a="createList">יצירת רשימה</button></div>';
+    } else if (S.scan === 'lowq') {
+      body = '<div class="sheet"><h2>התמונה חשוכה מדי</h2><div class="warnbox">ציון הביטחון נמוך מ־0.65 — לא מחשבים חוסרים על תמונה כזו. נסי שוב עם יותר אור או קרוב יותר למדף.</div>' +
+        '<button class="btn" data-a="retake">צילום חוזר</button></div>';
+    } else {
+      body = '<div class="sheet"><h2>מקרר ריק</h2><p class="muted" style="margin:0">צלמי את המקרר לפני קניות. בדמו התוצאה קבועה.</p>' +
+        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
+        '<button class="btn" data-a="doScan">' + (S.scan === 'scanning' ? 'סורק…' : 'צילום וסריקה') + '</button></div>';
+    }
+    return '<div class="screen" style="background:var(--dark)"><div class="photo" style="height:400px"><img src="' + esc(img) + '" alt="תצוגת מצלמה" style="opacity:' + (S.darkPhoto ? '.35' : '.85') + '">' +
+      '<div class="top"><span class="pill">סריקת מקרר</span><button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.45)">סגירה</button></div>' +
+      '<span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>' +
+      (S.photoUrl ? '' : CREDIT) + (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>' + body + '</div>';
+  }
+
+  function viewRecipes() {
+    var list = RECIPES.map(function (r) { var st = recipeStatus(r); return { r: r, st: st, have: st.filter(function (x) { return x.have; }).length }; });
+    if (S.recipeTab === 'fridge') list = list.filter(function (x) { return x.have > 0; }).sort(function (a, b) { return b.have / b.st.length - a.have / a.st.length; });
+    var seg = '<div class="seg"><button class="' + (S.recipeTab === 'fridge' ? 'on' : '') + '" data-a="rtab" data-v="fridge">ממה שיש במקרר</button><button class="' + (S.recipeTab === 'catalog' ? 'on' : '') + '" data-a="rtab" data-v="catalog">קטלוג</button></div>';
+    var cards = list.map(function (x) {
+      var missing = x.st.filter(function (i) { return !i.have; });
+      return '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:18px">' + esc(x.r.title) + '</b><span class="muted">' + x.r.minutes + ' דק׳</span></div>' +
+        x.st.map(function (i) { return '<div class="ing"><span class="dot ' + (i.have ? 'have">✓' : 'miss">+') + '</span>' + esc(i.name) + '<small>' + (i.have ? 'יש' : 'חסר') + '</small></div>'; }).join('') +
+        (missing.length ? '<button class="btn" data-a="addRecipe" data-v="' + x.r.id + '">הוספת ' + missing.length + ' החסרים לרשימה</button>' : '<div class="muted">יש הכול בבית</div>') + '</div>';
+    }).join('') || '<div class="empty">אין מתכונים שמתאימים למה שיש במקרר</div>';
+    return '<div class="screen">' + header('מתכונים', seg) + '<div class="scroll">' + cards + '</div>' + nav() + '</div>';
+  }
+
+  function viewList() {
+    var habits = habitSuggestions();
+    var add = '<form class="addrow" data-form="add"><label for="addItem" style="position:absolute;width:1px;height:1px;overflow:hidden">הוספת פריט</label><input id="addItem" placeholder="הוספת פריט…" autocomplete="off"><button type="submit" aria-label="הוספה">+</button></form>';
+    var title = 'רשימת קניות <span style="font-size:14px;color:var(--pop);font-weight:600">' + S.list.length + ' פריטים</span>';
+    var lines = S.list.length ? '<div class="card" style="padding:4px 16px">' + S.list.map(function (i, idx) {
+      return '<div class="line"><span class="name">' + esc(i.name) + (i.qty > 1 ? ' <span class="muted">×' + i.qty + '</span>' : '') + '</span>' +
+        i.sources.map(function (s) { return '<span class="src">' + esc(s) + '</span>'; }).join('') +
+        '<button class="mini" data-a="have" data-v="' + idx + '">יש לי בבית</button></div>';
+    }).join('') + '</div>' : '<div class="empty">הרשימה ריקה — סרקי את המקרר או הוסיפי פריט</div>';
+    var hab = habits.length ? '<div class="card dark" style="display:flex;flex-direction:column;gap:10px"><b style="color:var(--pop);font-size:13px">מההרגלים שלך</b>' +
+      habits.map(function (h) { return '<div style="display:flex;justify-content:space-between;align-items:center"><span>' + esc(h.name) + ' <span style="color:#B9CCC2;font-size:12px">כל ~' + h.avgDays + ' יום</span></span><button class="mini pop" style="margin:0" data-a="addHabit" data-v="' + esc(h.name) + '">+ הוספה</button></div>'; }).join('') + '</div>' : '';
+    return '<div class="screen">' + header(title, add) + '<div class="scroll">' + lines + hab +
+      '<button class="btn" data-a="buildCart"' + (S.list.length ? '' : ' disabled') + '>בניית סל משתלם</button></div>' + nav() + '</div>';
+  }
+
+  function viewCart() {
+    if (!agent) {
+      return '<div class="screen">' + header('סוכן הסל') + '<div class="scroll"><div class="card"><b>עוד לא נבנה סל</b><p class="muted">הסוכן ממלא עגלה באתר הרשת לפי הרשימה, בוחר מבצעים ומסמן תחליפים — ועוצר לפני תשלום.</p></div>' +
+        '<button class="btn" data-a="buildCart"' + (S.list.length ? '' : ' disabled') + '>בניית סל משתלם</button></div>' + nav() + '</div>';
+    }
+    if (agent.blocked) {
+      var byCat = L.groupByCategory(S.list, FULL_FRIDGE);
+      return '<div class="screen">' + header('סוכן הסל') + '<div class="scroll"><div class="warnbox">אתר הרשת חסם את הגישה האוטומטית. במקום להיתקע — הנה הרשימה מסודרת לפי מחלקות, להעתקה מהירה.</div>' +
+        Object.keys(byCat).map(function (c) { return '<div class="card"><b>' + esc(c) + '</b>' + byCat[c].map(function (i) { return '<div class="line"><span class="name">' + esc(i.name) + '</span><span class="muted" style="margin-right:auto">×' + i.qty + '</span></div>'; }).join('') + '</div>'; }).join('') +
+        '<button class="btn pop" data-a="copyList">העתקת הרשימה</button><button class="btn ghost" data-a="resetAgent">חזרה</button></div>' + nav() + '</div>';
+    }
+    var done = agent.done, total = S.list.length;
+    var head = '<div style="display:flex;justify-content:space-between;font-size:13px"><span>' + (done ? 'הסל מוכן' : 'ממלא סל ב' + esc(S.store) + '…') + '</span><span style="color:var(--pop);font-weight:700;direction:ltr">' + agent.rows.length + ' / ' + total + '</span></div>' +
+      '<div class="progress"><div style="width:' + (total ? agent.rows.length / total * 100 : 0) + '%"></div></div>';
+    var rows = agent.rows.map(function (d, idx) {
+      if (d.none) return '<div class="line"><span class="name">' + esc(d.item.name) + '</span><span class="badge sub" style="margin-right:auto">אזל — לא נוסף</span></div>';
+      var badge = d.sub && !d.approved ? '<span class="badge sub">תחליף לאישורך</span>' : d.promo ? '<span class="badge promo">מבצע ' + esc(d.promo) + '</span>' : '<span class="badge ok">✓ בעגלה</span>';
+      var subBtns = d.sub && !d.approved ? '<div style="display:flex;gap:8px;width:100%"><button class="mini" style="margin:0;flex:1;background:var(--dark);color:#fff;border:0" data-a="approveSub" data-v="' + idx + '">אישור</button><button class="mini" style="margin:0;flex:1" data-a="removeSub" data-v="' + idx + '">הסרה</button></div>' : '';
+      return '<div class="line" style="flex-wrap:wrap"><span style="display:flex;flex-direction:column"><span class="name">' + esc(d.item.name) + (d.item.qty > 1 ? ' ×' + d.item.qty : '') + '</span><span class="muted" style="font-size:12px">' + esc(d.product) + ' · ' + money(d.cost) + '</span></span><span style="margin-right:auto">' + badge + '</span>' + subBtns + '</div>';
+    }).join('');
+    var sum = agent.rows.reduce(function (a, d) { return a + (d.cost || 0); }, 0);
+    var save = agent.rows.reduce(function (a, d) { return a + (d.savings || 0); }, 0);
+    var pending = agent.rows.some(function (d) { return d.sub && !d.approved; });
+    return '<div class="screen">' + header('סוכן הסל', head) + '<div class="scroll"><div class="card" style="padding:4px 16px">' + rows + '</div>' +
+      (done ? '<div class="card dark" style="display:flex;justify-content:space-between;align-items:center"><span>חיסכון ממבצעים</span><b style="color:var(--pop);font-size:22px">' + money(save) + '</b></div>' +
+        '<div class="card" style="display:flex;justify-content:space-between"><span class="muted">סה״כ משוער (מחירי דמו)</span><b>' + money(sum) + '</b></div>' +
+        '<button class="btn pop" data-a="checkout"' + (pending ? ' disabled' : '') + '>' + (pending ? 'יש תחליף שמחכה לאישורך' : 'מעבר לתשלום באתר הרשת') + '</button>' +
+        '<p class="muted" style="text-align:center;margin:0">התשלום מתבצע אצלך, באתר הרשת. הסוכן לא משלם.</p>' : '') +
+      '</div>' + nav() + '</div>';
+  }
+
+  // ---------- Render ----------
+  var root = document.getElementById('app');
+  var toastTimer = null;
+  function render() {
+    var html;
+    if (!S.onboarded) html = viewOnboard();
+    else if (S.view === 'scan') html = viewScan();
+    else html = { home: viewHome, recipes: viewRecipes, list: viewList, cart: viewCart }[S.tab]();
+    root.innerHTML = html;
+    save();
+  }
+  function toast(msg) {
+    var old = root.querySelector('.toast'); if (old) old.remove();
+    var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; root.appendChild(t);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.remove(); }, 2200);
+  }
+  function modal(title, body, actions) {
+    var m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = '<div class="box" role="dialog" aria-modal="true"><h3>' + title + '</h3><p class="muted" style="margin:0;font-size:14px;line-height:1.55">' + body + '</p>' + actions + '<button class="btn ghost" data-close>סגירה</button></div>';
+    m.addEventListener('click', function (e) { if (e.target === m || e.target.hasAttribute('data-close')) m.remove(); });
+    root.appendChild(m);
+  }
+
+  function startAgent() {
+    clearInterval(agentTimer);
+    S.tab = 'cart'; S.view = null;
+    if (S.blockSite) { agent = { blocked: true }; render(); return; }
+    agent = { rows: [], done: false };
+    var queue = S.list.slice();
+    render();
+    agentTimer = setInterval(function () {
+      if (!queue.length) { clearInterval(agentTimer); agent.done = true; S.cartBuilt = true; S.lastSavings = L.totalSavings(agent.rows); if (S.tab === 'cart') render(); return; }
+      agent.rows.push(bestDeal(queue.shift()));
+      if (S.tab === 'cart') render();
+    }, 280);
+  }
+
+  // ---------- Events ----------
+  root.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-a]'); if (!el || el.tagName === 'INPUT') return;
+    var a = el.getAttribute('data-a'), v = el.getAttribute('data-v');
+    switch (a) {
+      case 'detect':
+        S.onboard = 'detecting'; render();
+        setTimeout(function () { S.onboard = 'done'; render(); }, 1200); break;
+      case 'store': S.store = v; render(); break;
+      case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); break;
+      case 'saveBaseline':
+        S.baseline = FULL_FRIDGE.map(function (f) { return Object.assign({}, f); });
+        S.onboarded = true; S.tab = 'home'; S.photoUrl = null; render(); toast('מלאי הבסיס נשמר'); break;
+      case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; render(); break;
+      case 'tab': S.tab = v; S.view = null; render(); break;
+      case 'openScan': S.view = 'scan'; S.scan = 'camera'; render(); break;
+      case 'closeView': S.view = null; S.photoUrl = null; render(); break;
+      case 'doScan':
+        if (S.scan === 'scanning') return;
+        S.scan = 'scanning'; render();
+        setTimeout(function () { S.scan = L.isLowQuality({ confidence: S.darkPhoto ? 0.41 : 0.91, items: S.darkPhoto ? 1 : 6 }) ? 'lowq' : 'result'; render(); }, 1300); break;
+      case 'retake': S.darkPhoto = false; S.scan = 'camera'; render(); break;
+      case 'createList':
+        missingItems(S.baseline, EMPTY_FRIDGE).forEach(function (m) { addItem(m.name, m.qty, 'מקרר'); });
+        S.scanned = true; S.view = null; S.photoUrl = null; S.tab = 'list'; render(); toast('הרשימה נוצרה מהחוסרים'); break;
+      case 'rtab': S.recipeTab = v; render(); break;
+      case 'addRecipe':
+        var r = RECIPES.filter(function (x) { return x.id === v; })[0];
+        var miss = recipeStatus(r).filter(function (i) { return !i.have; });
+        miss.forEach(function (i) { addItem(i.name, 1, 'מתכון'); });
+        render(); toast('נוספו ' + miss.length + ' מצרכים חסרים בלבד'); break;
+      case 'have':
+        var it = S.list[+v]; S.list.splice(+v, 1); invalidateCart(); render(); toast('"' + it.name + '" הוסר — יש בבית'); break;
+      case 'addHabit': addItem(v, 1, 'הרגל'); render(); break;
+      case 'buildCart': if (S.list.length) startAgent(); else { S.tab = 'list'; render(); } break;
+      case 'approveSub': agent.rows[+v].approved = true; render(); break;
+      case 'removeSub':
+        var d = agent.rows[+v]; agent.rows.splice(+v, 1);
+        S.list = S.list.filter(function (i) { return i.key !== d.item.key; });
+        S.lastSavings = agent.rows.reduce(function (s, x) { return s + (x.savings || 0); }, 0); render(); break;
+      case 'checkout':
+        modal('כאן נגמר הדמו', 'במוצר האמיתי נפתחת העגלה המוכנה באתר הרשת, ואת מאשרת ומשלמת שם בעצמך. הסוכן לא שומר סיסמאות או פרטי אשראי ולא מבצע תשלום.', '<button class="btn" data-a="newCycle">סיימתי — לקנייה הבאה</button>');
+        break;
+      case 'resetAgent': agent = null; render(); break;
+      case 'newCycle': clearInterval(agentTimer); agent = null; S.list = []; S.scanned = false; S.cartBuilt = false; S.tab = 'home'; render(); toast('מעולה! נתראה בקנייה הבאה'); break;
+      case 'copyList':
+        var text = L.listToText(S.list);
+        try { navigator.clipboard.writeText(text).then(function () { toast('הרשימה הועתקה'); }, function () { toast('לא הצלחתי להעתיק'); }); } catch (err) { toast('לא הצלחתי להעתיק'); }
+        break;
+    }
+  });
+  root.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.matches('[data-upload]') && t.files && t.files[0]) {
+      if (S.photoUrl) URL.revokeObjectURL(S.photoUrl);
+      S.photoUrl = URL.createObjectURL(t.files[0]); render(); toast('התמונה נטענה — בדמו הזיהוי קבוע');
+    }
+  });
+  root.addEventListener('submit', function (e) {
+    if (!e.target.matches('[data-form="add"]')) return;
+    e.preventDefault();
+    var inp = e.target.querySelector('input'); var val = norm(inp.value);
+    if (val) { addItem(val, 1, 'ידני'); render(); var n = root.querySelector('#addItem'); if (n) n.focus(); }
+  });
+  document.getElementById('resetDemo').addEventListener('click', function () {
+    clearInterval(agentTimer); agent = null; S = initial(); render();
+  });
+
+  render();
+})();

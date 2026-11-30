@@ -1,0 +1,8 @@
+# Netlify: every push to main = production deploy; every PR = Deploy Preview.
+# The build runs the unit tests first — if a test fails, nothing goes online.
+[build]
+  command = "npm test"
+  publish = "site"
+
+[build.environment]
+  NODE_VERSION = "22"

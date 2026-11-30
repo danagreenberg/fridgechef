@@ -1,0 +1,14 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    include: ['tests/**/*.test.js'],
+    coverage: {
+      provider: 'v8',
+      include: ['site/logic.js'],
+      reporter: ['text', 'html', 'json-summary'],
+      // PRD target for business logic: 85%+ statements & branches
+      thresholds: { statements: 85, branches: 85, functions: 85, lines: 85 }
+    }
+  }
+});
