@@ -272,6 +272,7 @@ import * as L from './logic.js';
     else html = { home: viewHome, recipes: viewRecipes, list: viewList, cart: viewCart }[S.tab]();
     root.innerHTML = html;
     save();
+    scheduleSync();
   }
   function toast(msg) {
     var old = root.querySelector('.toast'); if (old) old.remove();
@@ -366,6 +367,43 @@ import * as L from './logic.js';
   document.getElementById('resetDemo').addEventListener('click', function () {
     clearInterval(agentTimer); agent = null; S = initial(); render();
   });
+
+  // ---------- Stage 2: shopping list synced to Netlify Database via /api/list ----------
+  // Works offline too: if the API is unreachable the list stays in localStorage.
+  var HH_KEY = 'fridgechef-household';
+  var householdId = (function () {
+    try {
+      var id = localStorage.getItem(HH_KEY);
+      if (!id) { id = 'hh-' + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); localStorage.setItem(HH_KEY, id); }
+      return id;
+    } catch (e) { return 'hh-' + String(Date.now()); }
+  })();
+  var syncReady = false, lastSent = null, syncTimer = null;
+  function setSync(state) {
+    var el = document.getElementById('syncStatus');
+    if (el) el.textContent = { cloud: 'הרשימה נשמרת ב־Netlify Database ✓', local: 'מצב מקומי — הרשימה נשמרת בדפדפן', saving: 'שומר…' }[state] || '';
+  }
+  function listPayload() { return JSON.stringify({ items: S.list.map(function (i) { return { name: i.name, qty: i.qty, sources: i.sources }; }) }); }
+  function api(method, body) {
+    return fetch('/api/list', { method: method, headers: { 'content-type': 'application/json', 'x-household-id': householdId }, body: body })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+  function scheduleSync() {
+    if (!syncReady) return;
+    var body = listPayload();
+    if (body === lastSent) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () {
+      setSync('saving');
+      api('PUT', body).then(function () { lastSent = body; setSync('cloud'); }).catch(function () { setSync('local'); });
+    }, 600);
+  }
+  api('GET').then(function (data) {
+    syncReady = true;
+    if (data.items.length) { S.list = data.items; lastSent = listPayload(); render(); }
+    else { scheduleSync(); }
+    setSync('cloud');
+  }).catch(function () { setSync('local'); });
 
   render();
 })();

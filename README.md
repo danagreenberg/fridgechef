@@ -2,7 +2,11 @@
 
 Lean demo of the FridgeChef flow (fridge scan → shopping list → agent fills the cart).
 Logic runs in the browser with demo data; the backend is being added step by step
-as Netlify Functions (`/api/health` is the first one).
+as Netlify Functions:
+
+- `/api/health` — status
+- `/api/list` — GET/PUT the household's shopping list, stored in Netlify Database (Postgres).
+  Schema: `netlify/database/migrations/` (applied automatically on deploy).
 
 - `site/` — the app (static: `index.html`, `app.js`, `logic.js`, `styles.css`)
 - `netlify/functions/` — serverless API (`/api/*`), the only path to the backend
