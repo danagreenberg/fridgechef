@@ -59,7 +59,7 @@ export function removeItem(list, name) {
  */
 export function habitSuggestions(history, list, ratio = HABIT_RATIO) {
   return history.filter(
-    (h) => h.times >= 2 && h.daysSince >= ratio * h.avgDays && !findItem(list, h.name)
+    (h) => h.times >= 2 && h.avgDays > 0 && h.daysSince >= ratio * h.avgDays && !findItem(list, h.name)
   );
 }
 

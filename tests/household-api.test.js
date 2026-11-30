@@ -89,3 +89,9 @@ describe('/api/orders', () => {
     expect((await h(req('GET'))).status).toBe(200);
   });
 });
+
+describe('habit rule guard', () => {
+  it('two orders on the same day are not a habit yet (avgDays 0)', () => {
+    expect(habitSuggestions([{ name: 'נייר סופג', times: 2, avgDays: 0, daysSince: 0 }], [])).toEqual([]);
+  });
+});
