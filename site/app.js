@@ -368,8 +368,8 @@ import * as L from './logic.js';
     clearInterval(agentTimer); agent = null; S = initial(); render();
   });
 
-  // ---------- Stage 2: shopping list synced to Netlify Database via /api/list ----------
-  // Works offline too: if the API is unreachable the list stays in localStorage.
+  // ---------- Stages 2–3: shopping list & baseline synced to Netlify Database ----------
+  // Works offline too: if the API is unreachable, state stays in localStorage.
   var HH_KEY = 'fridgechef-household';
   var householdId = (function () {
     try {
@@ -378,30 +378,57 @@ import * as L from './logic.js';
       return id;
     } catch (e) { return 'hh-' + String(Date.now()); }
   })();
-  var syncReady = false, lastSent = null, syncTimer = null;
+  var syncReady = false, lastSentList = null, lastSentBaseline = null, syncTimer = null;
   function setSync(state) {
     var el = document.getElementById('syncStatus');
-    if (el) el.textContent = { cloud: 'הרשימה נשמרת ב־Netlify Database ✓', local: 'מצב מקומי — הרשימה נשמרת בדפדפן', saving: 'שומר…' }[state] || '';
+    if (el) el.textContent = { cloud: 'הרשימה ומלאי הבסיס נשמרים ב־Netlify Database ✓', local: 'מצב מקומי — הנתונים נשמרים בדפדפן', saving: 'שומר…' }[state] || '';
   }
   function listPayload() { return JSON.stringify({ items: S.list.map(function (i) { return { name: i.name, qty: i.qty, sources: i.sources }; }) }); }
-  function api(method, body) {
-    return fetch('/api/list', { method: method, headers: { 'content-type': 'application/json', 'x-household-id': householdId }, body: body })
+  function baselinePayload() {
+    return JSON.stringify({
+      store: S.store,
+      items: S.baseline.map(function (b) { return { name: b.name, cat: b.cat, qty: b.qty }; })
+    });
+  }
+  function api(path, method, body) {
+    return fetch(path, { method: method, headers: { 'content-type': 'application/json', 'x-household-id': householdId }, body: body })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
   }
   function scheduleSync() {
     if (!syncReady) return;
-    var body = listPayload();
-    if (body === lastSent) return;
+    var listBody = listPayload();
+    var baseBody = baselinePayload();
+    var listDirty = listBody !== lastSentList;
+    var baseDirty = baseBody !== lastSentBaseline;
+    if (!listDirty && !baseDirty) return;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(function () {
       setSync('saving');
-      api('PUT', body).then(function () { lastSent = body; setSync('cloud'); }).catch(function () { setSync('local'); });
+      var jobs = [];
+      if (listDirty) jobs.push(api('/api/list', 'PUT', listBody).then(function () { lastSentList = listBody; }));
+      if (baseDirty) jobs.push(api('/api/baseline', 'PUT', baseBody).then(function () { lastSentBaseline = baseBody; }));
+      Promise.all(jobs).then(function () { setSync('cloud'); }).catch(function () { setSync('local'); });
     }, 600);
   }
-  api('GET').then(function (data) {
+  Promise.all([api('/api/list', 'GET'), api('/api/baseline', 'GET')]).then(function (res) {
+    var listData = res[0], baseData = res[1];
     syncReady = true;
-    if (data.items.length) { S.list = data.items; lastSent = listPayload(); render(); }
-    else { scheduleSync(); }
+    var changed = false;
+    if (baseData.store && STORES.indexOf(baseData.store) >= 0 && baseData.store !== S.store) {
+      S.store = baseData.store; changed = true;
+    }
+    if (baseData.items && baseData.items.length) {
+      S.baseline = baseData.items; S.onboarded = true; lastSentBaseline = baselinePayload(); changed = true;
+    } else if (!S.baseline.length) {
+      lastSentBaseline = baselinePayload();
+    }
+    if (listData.items && listData.items.length) {
+      S.list = listData.items; lastSentList = listPayload(); changed = true;
+    } else if (!S.list.length) {
+      lastSentList = listPayload();
+    }
+    if (changed) render();
+    scheduleSync();
     setSync('cloud');
   }).catch(function () { setSync('local'); });
 

@@ -6,6 +6,7 @@ as Netlify Functions:
 
 - `/api/health` — status
 - `/api/list` — GET/PUT the household's shopping list, stored in Netlify Database (Postgres).
+- `/api/baseline` — GET/PUT the household's preferred store and baseline fridge inventory, stored in Netlify Database (Postgres).
   Schema: `netlify/database/migrations/` (applied automatically on deploy).
 
 - `site/` — the app (static: `index.html`, `app.js`, `logic.js`, `styles.css`)
