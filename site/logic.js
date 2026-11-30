@@ -124,3 +124,34 @@ export function listToText(list) {
 export function isLowQuality(scan, minConfidence = 0.65, minItems = 2) {
   return scan.confidence < minConfidence || scan.items < minItems;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Build the habit history from saved orders (data only — no photos).
+ * orders: [{ createdAt: ISO string | Date, items: [{ name }] }]
+ * Returns [{ name, times, avgDays, daysSince }] — the shape habitSuggestions() expects.
+ */
+export function historyFromOrders(orders, now = new Date()) {
+  const byName = new Map();
+  for (const o of orders) {
+    const t = new Date(o.createdAt).getTime();
+    if (Number.isNaN(t)) continue;
+    const seen = new Set();
+    for (const it of o.items || []) {
+      const key = norm(it.name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(t);
+    }
+  }
+  const nowMs = new Date(now).getTime();
+  return [...byName.entries()].map(([name, times]) => {
+    times.sort((a, b) => a - b);
+    const gaps = times.slice(1).map((t, i) => (t - times[i]) / DAY_MS);
+    const avgDays = gaps.length ? Math.round(gaps.reduce((s, g) => s + g, 0) / gaps.length) : 0;
+    const daysSince = Math.floor((nowMs - times[times.length - 1]) / DAY_MS);
+    return { name, times: times.length, avgDays, daysSince };
+  });
+}

@@ -1,4 +1,5 @@
-/* FridgeChef — client-only demo. No server, no AI, no DB: all detection, prices and promos are fixed demo data. */
+/* FridgeChef demo. Detection, prices and promos are still fixed demo data; the household's data
+   (list, baseline inventory, finished orders) is saved via Netlify Functions in Netlify Database. */
 import * as L from './logic.js';
 (function () {
   'use strict';
@@ -96,7 +97,7 @@ import * as L from './logic.js';
     if (S.scanned) return EMPTY_FRIDGE;
     var m = {}; S.baseline.forEach(function (b) { m[b.name] = b.qty; }); return m;
   }
-  function habitSuggestions() { return L.habitSuggestions(HISTORY, S.list, HABIT_RATIO); }
+  function habitSuggestions() { return L.habitSuggestions(serverHistory || HISTORY, S.list, HABIT_RATIO); }
   function invalidateCart() { if (S.cartBuilt || agent) { S.cartBuilt = false; agent = null; clearInterval(agentTimer); } }
   function addItem(name, qty, source) { L.addItem(S.list, name, qty, source); invalidateCart(); }
   function recipeStatus(r) { return L.recipeStatus(r, currentFridge()); }
@@ -312,7 +313,8 @@ import * as L from './logic.js';
       case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); break;
       case 'saveBaseline':
         S.baseline = FULL_FRIDGE.map(function (f) { return Object.assign({}, f); });
-        S.onboarded = true; S.tab = 'home'; S.photoUrl = null; render(); toast('מלאי הבסיס נשמר'); break;
+        S.onboarded = true; S.tab = 'home'; S.photoUrl = null; render(); toast('מלאי הבסיס נשמר');
+        saveBaseline(); break;
       case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; render(); break;
       case 'tab': S.tab = v; S.view = null; render(); break;
       case 'openScan': S.view = 'scan'; S.scan = 'camera'; render(); break;
@@ -344,7 +346,7 @@ import * as L from './logic.js';
         modal('כאן נגמר הדמו', 'במוצר האמיתי נפתחת העגלה המוכנה באתר הרשת, ואת מאשרת ומשלמת שם בעצמך. הסוכן לא שומר סיסמאות או פרטי אשראי ולא מבצע תשלום.', '<button class="btn" data-a="newCycle">סיימתי — לקנייה הבאה</button>');
         break;
       case 'resetAgent': agent = null; render(); break;
-      case 'newCycle': clearInterval(agentTimer); agent = null; S.list = []; S.scanned = false; S.cartBuilt = false; S.tab = 'home'; render(); toast('מעולה! נתראה בקנייה הבאה'); break;
+      case 'newCycle': saveOrder(); clearInterval(agentTimer); agent = null; S.list = []; S.scanned = false; S.cartBuilt = false; S.tab = 'home'; render(); toast('מעולה! נתראה בקנייה הבאה'); break;
       case 'copyList':
         var text = L.listToText(S.list);
         try { navigator.clipboard.writeText(text).then(function () { toast('הרשימה הועתקה'); }, function () { toast('לא הצלחתי להעתיק'); }); } catch (err) { toast('לא הצלחתי להעתיק'); }
@@ -384,8 +386,8 @@ import * as L from './logic.js';
     if (el) el.textContent = { cloud: 'הרשימה נשמרת ב־Netlify Database ✓', local: 'מצב מקומי — הרשימה נשמרת בדפדפן', saving: 'שומר…' }[state] || '';
   }
   function listPayload() { return JSON.stringify({ items: S.list.map(function (i) { return { name: i.name, qty: i.qty, sources: i.sources }; }) }); }
-  function api(method, body) {
-    return fetch('/api/list', { method: method, headers: { 'content-type': 'application/json', 'x-household-id': householdId }, body: body })
+  function api(method, body, path) {
+    return fetch(path || '/api/list', { method: method, headers: { 'content-type': 'application/json', 'x-household-id': householdId }, body: body })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
   }
   function scheduleSync() {
@@ -404,6 +406,33 @@ import * as L from './logic.js';
     else { scheduleSync(); }
     setSync('cloud');
   }).catch(function () { setSync('local'); });
+
+  // ---------- Stage 3: baseline inventory + finished orders (data only, never photos) ----------
+  var serverHistory = null; // habit history learned from this household's saved orders
+  function itemsPayload(items) { return JSON.stringify({ items: items.map(function (i) { return { name: i.name, qty: i.qty, cat: i.cat, sources: i.sources }; }) }); }
+  function saveBaseline() {
+    if (!S.baseline.length) return;
+    api('PUT', itemsPayload(S.baseline), '/api/baseline').catch(function () { setSync('local'); });
+  }
+  function loadHistory() {
+    api('GET', undefined, '/api/orders').then(function (d) {
+      serverHistory = d.orders > 0 ? d.history : null; // until the first real order, the demo history is used
+      render();
+    }).catch(function () {});
+  }
+  function saveOrder() {
+    if (!S.list.length) return;
+    var body = JSON.stringify({ store: S.store, items: S.list.map(function (i) { return { name: i.name, qty: i.qty }; }) });
+    api('POST', body, '/api/orders').then(loadHistory).catch(function () { setSync('local'); });
+  }
+  api('GET', undefined, '/api/baseline').then(function (d) {
+    if (d.items.length) {
+      S.baseline = d.items.map(function (b) { return { name: b.name, cat: b.cat, qty: b.qty }; });
+      if (!S.onboarded) { S.onboarded = true; S.tab = 'home'; }
+      render();
+    } else if (S.onboarded) { saveBaseline(); }
+  }).catch(function () {});
+  loadHistory();
 
   render();
 })();

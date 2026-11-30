@@ -4,9 +4,9 @@ import { norm } from '../../../site/logic.js';
 
 export const SOURCES = ['מקרר', 'ידני', 'הרגל', 'מתכון'];
 export const MAX_ITEMS = 200;
-const HOUSEHOLD_RE = /^[a-z0-9-]{8,64}$/i;
+export const HOUSEHOLD_RE = /^[a-z0-9-]{8,64}$/i;
 
-const bad = (error, status = 400) => Response.json({ error }, { status });
+export const bad = (error, status = 400) => Response.json({ error }, { status });
 
 /** Validate + normalize a list sent by the client. Returns { items } or { error }. */
 export function validateItems(body) {
@@ -24,7 +24,9 @@ export function validateItems(body) {
       prev.qty = Math.max(prev.qty, qty);
       sources.forEach((s) => { if (!prev.sources.includes(s)) prev.sources.push(s); });
     } else {
-      seen.set(key, { key, name: key, qty, sources: [...new Set(sources)] });
+      const item = { key, name: key, qty, sources: [...new Set(sources)] };
+      if (typeof raw.cat === 'string' && raw.cat.trim()) item.cat = raw.cat.trim().slice(0, 40);
+      seen.set(key, item);
     }
   }
   return { items: [...seen.values()] };
