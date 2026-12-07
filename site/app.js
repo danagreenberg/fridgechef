@@ -87,6 +87,7 @@ import * as L from './logic.js';
   var uploadedImage = null; // transient in-memory photo only — never saved to localStorage or DB
   var detectedBaseline = FULL_FRIDGE;
   var scannedFridge = EMPTY_FRIDGE;
+  var detectSource = 'demo'; // 'vision' when the AI detected the baseline from a real photo
 
   function load() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
   function save() { try { var c = Object.assign({}, S, { view: null, photoUrl: null }); localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
@@ -133,7 +134,8 @@ import * as L from './logic.js';
     } else if (S.onboard === 'detecting') {
       sheet = '<h2>מזהה מוצרים…</h2><p class="muted">התמונה מעובדת בזיכרון בלבד ולא נשמרת בשרת.</p>';
     } else {
-      sheet = '<h2>' + detectedBaseline.length + ' מוצרים זוהו</h2><div class="chips">' +
+      sheet = '<h2>' + detectedBaseline.length + ' מוצרים זוהו</h2>' +
+        '<p class="muted" style="margin:0">' + (detectSource === 'vision' ? 'זוהו על ידי AI מהתמונה שלך — התמונה לא נשמרה' : 'נתוני דמו — העלי תמונה כדי לזהות עם AI') + '</p><div class="chips">' +
         detectedBaseline.map(function (f) { return '<span>' + esc(f.name) + (f.qty > 1 ? ' ×' + f.qty : '') + '</span>'; }).join('') + '</div>' +
         '<div><div class="muted" style="margin-bottom:6px">רשת</div><div class="chips">' +
         STORES.map(function (s) { return '<button class="mini' + (s === S.store ? ' pop' : '') + '" style="margin:0" data-a="store" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div></div>' +
@@ -306,8 +308,25 @@ import * as L from './logic.js';
     };
     var payload = JSON.stringify({ store: S.store, items: S.list.map(function (i) { return { name: i.name, qty: i.qty }; }) });
     api('POST', payload, '/api/cart')
-      .then(function (d) { reveal(d.rows); })
+      .then(function (d) { reveal(d.rows); if (d.aiMatched) toast('ה־AI התאים ' + d.aiMatched + ' מוצרים לקטלוג הרשת'); })
       .catch(function () { reveal(S.list.map(bestDeal)); });
+  }
+
+  // Phone photos are several MB: shrink to ≤1280px JPEG in the browser before sending (PRD: compress on client).
+  function compressImage(url, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      var im = new Image();
+      im.onload = function () {
+        var k = Math.min(1, maxSide / Math.max(im.naturalWidth, im.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        var data = c.toDataURL('image/jpeg', quality);
+        resolve({ base64: data.slice(data.indexOf(',') + 1), mimeType: 'image/jpeg' });
+      };
+      im.onerror = reject;
+      im.src = url;
+    });
   }
 
   function runScan(mode) {
@@ -323,11 +342,17 @@ import * as L from './logic.js';
     switch (a) {
       case 'detect':
         S.onboard = 'detecting'; render();
+        var hadPhoto = !!uploadedImage;
         runScan('baseline').then(function (d) {
+          uploadedImage = null;
+          if (d.source === 'vision' && d.lowQuality) {
+            S.onboard = 'photo'; render(); toast('התמונה לא ברורה מספיק — נסי שוב עם יותר אור'); return;
+          }
           if (d.items && d.items.length) detectedBaseline = d.items;
-          uploadedImage = null; S.onboard = 'done'; render();
+          detectSource = d.source; S.onboard = 'done'; render();
         }).catch(function () {
-          detectedBaseline = FULL_FRIDGE; uploadedImage = null; S.onboard = 'done'; render();
+          detectedBaseline = FULL_FRIDGE; detectSource = 'demo'; uploadedImage = null; S.onboard = 'done'; render();
+          if (hadPhoto) toast('הזיהוי לא זמין כרגע — מוצגים נתוני דמו');
         }); break;
       case 'store': S.store = v; render(); break;
       case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); saveBaseline(); break;
@@ -348,6 +373,7 @@ import * as L from './logic.js';
           var map = {}; (d.items || []).forEach(function (it) { map[it.name] = it.qty; });
           scannedFridge = map; S.scan = 'result'; render();
         }).catch(function () {
+          if (uploadedImage) toast('הזיהוי לא זמין כרגע — מוצגת תוצאת דמו');
           uploadedImage = null; scannedFridge = EMPTY_FRIDGE;
           S.scan = L.isLowQuality({ confidence: S.darkPhoto ? 0.41 : 0.91, items: S.darkPhoto ? 1 : 6 }) ? 'lowq' : 'result'; render();
         }); break;
@@ -387,13 +413,8 @@ import * as L from './logic.js';
       var file = t.files[0];
       if (S.photoUrl) URL.revokeObjectURL(S.photoUrl);
       S.photoUrl = URL.createObjectURL(file);
-      var reader = new FileReader();
-      reader.onload = function () {
-        var res = String(reader.result || '');
-        var idx = res.indexOf(',');
-        uploadedImage = idx > -1 ? { base64: res.slice(idx + 1), mimeType: file.type || 'image/jpeg' } : null;
-      };
-      reader.readAsDataURL(file);
+      compressImage(S.photoUrl, 1280, 0.8).then(function (img) { uploadedImage = img; })
+        .catch(function () { uploadedImage = null; toast('לא הצלחתי לקרוא את התמונה'); });
       render(); toast('התמונה נטענה לסריקה');
     }
   });

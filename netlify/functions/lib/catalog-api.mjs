@@ -62,7 +62,11 @@ export function createRecipesHandler() {
   };
 }
 
-export function createCartHandler() {
+/**
+ * matcher (optional): the AI product-matching agent — async (names, catalogKeys) → Map(name → key).
+ * Items the catalog already knows never go to the AI; prices and promos are always computed in code.
+ */
+export function createCartHandler(matcher = null) {
   return async (req) => {
     const householdId = req.headers.get('x-household-id') || '';
     if (!HOUSEHOLD_RE.test(householdId)) return bad('missing_or_invalid_household', 401);
@@ -78,10 +82,23 @@ export function createCartHandler() {
     if (typeof store !== 'string' || !STORES.includes(store)) return bad('invalid_store', 422);
 
     const catalog = catalogForStore(store);
-    const rows = v.items.map((item) => bestDeal(item, catalog));
+    let matched = new Map();
+    const unknown = v.items.filter((i) => !catalog[i.key]).map((i) => i.key);
+    if (matcher && unknown.length) {
+      try {
+        matched = await matcher(unknown, Object.keys(catalog));
+      } catch (e) {
+        console.error('product matcher unavailable', e); // fall back to the plain catalog lookup
+      }
+    }
+    const rows = v.items.map((item) => {
+      const key = matched.get(item.key);
+      if (!key) return bestDeal(item, catalog);
+      return { ...bestDeal({ ...item, key }, catalog), item, matched: key, matchedBy: 'ai' };
+    });
     const totalCost = round2(rows.reduce((sum, r) => sum + (r.cost || 0), 0));
     const savings = round2(totalSavings(rows));
 
-    return Response.json({ store, rows, totalCost, totalSavings: savings });
+    return Response.json({ store, rows, totalCost, totalSavings: savings, aiMatched: matched.size });
   };
 }
