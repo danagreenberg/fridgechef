@@ -6,7 +6,7 @@ as Netlify Functions:
 
 - `/api/health` — status
 - `/api/list` — GET/PUT the household's shopping list, stored in Netlify Database (Postgres).
-- `/api/baseline` — GET/PUT the full-fridge baseline inventory.
+- `/api/baseline` — GET/PUT the full-fridge baseline inventory and the preferred store.
 - `/api/orders` — POST a finished shopping round; GET returns the habit history learned from them.
 
 Only data is stored — fridge photos are never saved (PRD iron rule 4).

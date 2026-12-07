@@ -310,7 +310,7 @@ import * as L from './logic.js';
         S.onboard = 'detecting'; render();
         setTimeout(function () { S.onboard = 'done'; render(); }, 1200); break;
       case 'store': S.store = v; render(); break;
-      case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); break;
+      case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); saveBaseline(); break;
       case 'saveBaseline':
         S.baseline = FULL_FRIDGE.map(function (f) { return Object.assign({}, f); });
         S.onboarded = true; S.tab = 'home'; S.photoUrl = null; render(); toast('מלאי הבסיס נשמר');
@@ -412,7 +412,8 @@ import * as L from './logic.js';
   function itemsPayload(items) { return JSON.stringify({ items: items.map(function (i) { return { name: i.name, qty: i.qty, cat: i.cat, sources: i.sources }; }) }); }
   function saveBaseline() {
     if (!S.baseline.length) return;
-    api('PUT', itemsPayload(S.baseline), '/api/baseline').catch(function () { setSync('local'); });
+    var body = JSON.parse(itemsPayload(S.baseline)); body.store = S.store; // preferred store (Or, PR #2)
+    api('PUT', JSON.stringify(body), '/api/baseline').catch(function () { setSync('local'); });
   }
   function loadHistory() {
     api('GET', undefined, '/api/orders').then(function (d) {
@@ -427,6 +428,7 @@ import * as L from './logic.js';
   }
   api('GET', undefined, '/api/baseline').then(function (d) {
     if (d.items.length) {
+      if (STORES.indexOf(d.store) >= 0) S.store = d.store;
       S.baseline = d.items.map(function (b) { return { name: b.name, cat: b.cat, qty: b.qty }; });
       if (!S.onboarded) { S.onboarded = true; S.tab = 'home'; }
       render();

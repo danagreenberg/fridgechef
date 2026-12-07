@@ -34,16 +34,34 @@ describe('historyFromOrders (habit data from saved orders)', () => {
 });
 
 describe('/api/baseline', () => {
-  const mem = () => { const m = new Map(); return { getBaseline: async (h) => m.get(h) || [], replaceBaseline: async (h, i) => { m.set(h, i); } }; };
-  it('PUT then GET keeps name, qty and category', async () => {
+  const mem = () => {
+    const m = new Map(), shops = new Map();
+    return {
+      getBaseline: async (h) => (m.has(h) ? { store: shops.get(h), items: m.get(h) } : null),
+      replaceBaseline: async (h, i, s) => { m.set(h, i); if (s) shops.set(h, s); }
+    };
+  };
+  it('PUT then GET keeps name, qty and category; default store until one is chosen', async () => {
     const h = createBaselineHandler(mem());
+    expect(await (await h(req('GET'))).json()).toEqual({ store: 'שופרסל אונליין', items: [] });
     const put = await h(req('PUT', { items: [{ name: 'חלב 3%', qty: 2, cat: ' חלב וביצים ' }, { name: 'גזר', qty: 1, cat: '' }] }));
     expect(put.status).toBe(200);
     const got = await (await h(req('GET'))).json();
+    expect(got.store).toBe('שופרסל אונליין');
     expect(got.items).toEqual([
       { key: 'חלב 3%', name: 'חלב 3%', qty: 2, sources: [], cat: 'חלב וביצים' },
       { key: 'גזר', name: 'גזר', qty: 1, sources: [] }
     ]);
+  });
+  it('saves the preferred store and rejects unknown ones (Or, PR #2)', async () => {
+    const h = createBaselineHandler(mem());
+    expect((await h(req('PUT', { store: 'רמי לוי', items: [{ name: 'גזר', qty: 1 }] }))).status).toBe(200);
+    expect((await (await h(req('GET'))).json()).store).toBe('רמי לוי');
+    expect((await h(req('PUT', { items: [{ name: 'גזר', qty: 2 }] }))).status).toBe(200);
+    expect((await (await h(req('GET'))).json()).store).toBe('רמי לוי');
+    const bad = await h(req('PUT', { store: 'סופר לא קיים', items: [] }));
+    expect(bad.status).toBe(422);
+    expect((await bad.json()).error).toBe('invalid_store');
   });
   it('401 / 400 / 422 / 405', async () => {
     const h = createBaselineHandler(mem());

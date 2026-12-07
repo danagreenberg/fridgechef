@@ -1,5 +1,5 @@
 // Request handling for the household's saved data (stage 3 — data only, no photos).
-//   /api/baseline  GET / PUT  — the "full fridge" baseline inventory
+//   /api/baseline  GET / PUT  — the "full fridge" baseline inventory + preferred store
 //   /api/orders    GET / POST — finished shopping rounds → habit history
 // Storage is injected so the handlers are unit-testable without a database.
 import { HOUSEHOLD_RE, bad, validateItems } from './list-api.mjs';
@@ -26,15 +26,29 @@ async function readItems(req) {
   return { items: v.items, body };
 }
 
-/** store: { getBaseline(h), replaceBaseline(h, items) } */
+export const STORES = ['שופרסל אונליין', 'רמי לוי', 'ויקטורי'];
+export const DEFAULT_STORE = STORES[0];
+
+/**
+ * store: { getBaseline(h) → { store, items }, replaceBaseline(h, items, storeName | null) }
+ * The preferred store is optional on PUT: omitted → left unchanged. (Idea and first version: Or, PR #2.)
+ */
 export function createBaselineHandler(store) {
   return guarded(async (req, h) => {
-    if (req.method === 'GET') return Response.json({ items: await store.getBaseline(h) });
+    if (req.method === 'GET') {
+      const data = (await store.getBaseline(h)) || {};
+      return Response.json({
+        store: STORES.includes(data.store) ? data.store : DEFAULT_STORE,
+        items: Array.isArray(data.items) ? data.items : []
+      });
+    }
     if (req.method === 'PUT') {
       const r = await readItems(req);
       if (r.response) return r.response;
-      await store.replaceBaseline(h, r.items);
-      return Response.json({ items: r.items });
+      const shop = r.body.store;
+      if (shop !== undefined && !STORES.includes(shop)) return bad('invalid_store', 422);
+      await store.replaceBaseline(h, r.items, shop ?? null);
+      return Response.json({ store: shop ?? null, items: r.items });
     }
     return bad('method_not_allowed', 405);
   });
