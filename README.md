@@ -8,6 +8,9 @@ as Netlify Functions:
 - `/api/list` — GET/PUT the household's shopping list, stored in Netlify Database (Postgres).
 - `/api/baseline` — GET/PUT the full-fridge baseline inventory and the preferred store.
 - `/api/orders` — POST a finished shopping round; GET returns the habit history learned from them.
+- `/api/scan` — POST a fridge photo for in-memory AI Vision detection (uses `GEMINI_API_KEY` env var if set; falls back to demo detection otherwise — photos are never stored).
+- `/api/recipes` — GET the recipe catalog.
+- `/api/cart` — POST a shopping list to score store prices, promos, and substitutions server-side.
 
 Only data is stored — fridge photos are never saved (PRD iron rule 4).
   Schema: `netlify/database/migrations/` (applied automatically on deploy).
