@@ -154,7 +154,7 @@ import * as L from './logic.js';
       '<button type="button" class="' + (isReg ? 'on' : '') + '" data-a="authMode" data-v="register">הרשמה</button></div>';
     var err = S.authError ? '<div class="warnbox" role="alert">' + esc(S.authError) + '</div>' : '';
     var nameField = isReg
-      ? '<div class="field"><label for="authName">שם מלא</label><input id="authName" name="name" type="text" autocomplete="name" placeholder="למשל: אור עלמיהו" required minlength="2" maxlength="60"></div>'
+      ? '<div class="field"><label for="authName">שם מלא</label><input id="authName" name="name" type="text" autocomplete="name" placeholder="השם שלך" required minlength="2" maxlength="60"></div>'
       : '';
     return '<div class="screen">' +
       '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span>' +
