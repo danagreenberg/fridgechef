@@ -94,3 +94,9 @@ button,input{font-family:inherit}
 .warnbox{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:12px 14px;font-size:14px;font-weight:600}
 .empty{color:var(--muted);text-align:center;padding:20px 0}
 .toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:13px;font-weight:600;color:var(--ink)}
+.field input{height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font-size:15px;background:#fff;color:var(--ink);outline:none}
+.field input:focus{border-color:var(--dark);box-shadow:0 0 0 3px rgba(14,59,44,.12)}
+.head-actions{display:flex;align-items:center;gap:6px}
+.chip.pop{background:var(--pop);color:var(--dark);font-weight:700}
