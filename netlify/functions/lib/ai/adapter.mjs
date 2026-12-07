@@ -8,7 +8,7 @@
 // Photos are passed through in memory only and never stored or logged (PRD iron rule 4).
 
 export const DEFAULT_MODELS = {
-  gemini: { vision: 'gemini-flash-latest', text: 'gemini-flash-lite-latest' },
+  gemini: { vision: 'gemini-3.5-flash', text: 'gemini-3.5-flash-lite' },
   anthropic: { vision: 'claude-sonnet-5-5', text: 'claude-haiku-5-5' },
   ollama: { vision: 'llava', text: 'llama3.2' }
 };
