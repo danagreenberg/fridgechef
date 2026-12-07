@@ -5,6 +5,7 @@ Logic runs in the browser with demo data; the backend is being added step by ste
 as Netlify Functions:
 
 - `/api/health` — status
+- `/api/auth/*` — POST `/register`, `/login`, `/logout`, and GET `/me` (scrypt-hashed passwords + Postgres sessions linked to `household_id`).
 - `/api/list` — GET/PUT the household's shopping list, stored in Netlify Database (Postgres).
 - `/api/baseline` — GET/PUT the full-fridge baseline inventory and the preferred store.
 - `/api/orders` — POST a finished shopping round; GET returns the habit history learned from them.

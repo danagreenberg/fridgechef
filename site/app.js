@@ -77,11 +77,13 @@ import * as L from './logic.js';
     return {
       onboarded: false, onboard: 'photo', store: STORES[0], baseline: [],
       tab: 'home', view: null, scan: 'camera', darkPhoto: false, scanned: false,
-      list: [], recipeTab: 'fridge', lastSavings: null, cartBuilt: false, photoUrl: null, blockSite: false
+      list: [], recipeTab: 'fridge', lastSavings: null, cartBuilt: false, photoUrl: null, blockSite: false,
+      authMode: 'login', authError: null, authBusy: false, authDismissed: false
     };
   };
   var S = load() || initial();
-  S.view = null; S.photoUrl = null; S.darkPhoto = false; S.blockSite = false; // transient; edge cases only happen for real, not by toggle
+  S.view = null; S.photoUrl = null; S.darkPhoto = false; S.blockSite = false; S.authError = null; S.authBusy = false;
+  if (!S.authMode) S.authMode = 'login';
   var agentTimer = null;
   var agent = null;
   var uploadedImage = null; // transient in-memory photo only — never saved to localStorage or DB
@@ -145,8 +147,39 @@ import * as L from './logic.js';
       '</div><div class="sheet">' + sheet + '</div></div>';
   }
 
+  function viewAuth() {
+    var isReg = S.authMode === 'register';
+    var seg = '<div class="seg">' +
+      '<button type="button" class="' + (!isReg ? 'on' : '') + '" data-a="authMode" data-v="login">התחברות</button>' +
+      '<button type="button" class="' + (isReg ? 'on' : '') + '" data-a="authMode" data-v="register">הרשמה</button></div>';
+    var err = S.authError ? '<div class="warnbox" role="alert">' + esc(S.authError) + '</div>' : '';
+    var nameField = isReg
+      ? '<div class="field"><label for="authName">שם מלא</label><input id="authName" name="name" type="text" autocomplete="name" placeholder="למשל: אור עלמיהו" required minlength="2" maxlength="60"></div>'
+      : '';
+    return '<div class="screen">' +
+      '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span>' +
+      (S.onboarded ? '<button class="chip" type="button" data-a="closeAuth">חזרה</button>' : '') +
+      '</div><h2>' + (isReg ? 'יצירת חשבון חדש' : 'ברוכה הבאה') + '</h2>' +
+      '<p style="margin:0;font-size:13px;color:#CBE0D5">סנכרון רשימת הקניות, מלאי הבסיס וההרגלים בין כל המכשירים.</p>' +
+      seg + '</header>' +
+      '<div class="scroll">' +
+      '<form class="card" data-form="auth" style="display:flex;flex-direction:column;gap:14px;padding:18px">' +
+      err + nameField +
+      '<div class="field"><label for="authEmail">אימייל</label><input id="authEmail" name="email" type="email" dir="ltr" autocomplete="email" placeholder="name@example.com" required></div>' +
+      '<div class="field"><label for="authPass">סיסמה</label><input id="authPass" name="password" type="password" dir="ltr" autocomplete="' + (isReg ? 'new-password' : 'current-password') + '" placeholder="לפחות 6 תווים" required minlength="6"></div>' +
+      '<button class="btn" type="submit"' + (S.authBusy ? ' disabled' : '') + '>' +
+      (S.authBusy ? 'מתחבר…' : (isReg ? 'הרשמה והמשך' : 'התחברות')) + '</button>' +
+      '</form>' +
+      '<button class="link" type="button" data-a="guestContinue" style="align-self:center">המשך ללא חשבון (שמירה במכשיר זה בלבד)</button>' +
+      '</div></div>';
+  }
+
   function header(title, extra) {
-    return '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span><button class="chip" data-a="cycleStore" title="החלפת רשת">' + esc(S.store) + '</button></div>' +
+    var authChip = authUser
+      ? '<button class="chip pop" data-a="openAccount" title="פרטי חשבון">' + esc(authUser.name.split(' ')[0]) + '</button>'
+      : '<button class="chip" data-a="openAuth">התחברות</button>';
+    return '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span><div class="head-actions">' +
+      authChip + '<button class="chip" data-a="cycleStore" title="החלפת רשת">' + esc(S.store) + '</button></div></div>' +
       (title ? '<h2>' + title + '</h2>' : '') + (extra || '') + '</header>';
   }
   function nav() {
@@ -271,7 +304,8 @@ import * as L from './logic.js';
   var toastTimer = null;
   function render() {
     var html;
-    if (!S.onboarded) html = viewOnboard();
+    if (S.view === 'auth' || (!authUser && !S.authDismissed)) html = viewAuth();
+    else if (!S.onboarded) html = viewOnboard();
     else if (S.view === 'scan') html = viewScan();
     else html = { home: viewHome, recipes: viewRecipes, list: viewList, cart: viewCart }[S.tab]();
     root.innerHTML = html;
@@ -321,6 +355,15 @@ import * as L from './logic.js';
     var el = e.target.closest('[data-a]'); if (!el || el.tagName === 'INPUT') return;
     var a = el.getAttribute('data-a'), v = el.getAttribute('data-v');
     switch (a) {
+      case 'authMode': S.authMode = v; S.authError = null; render(); break;
+      case 'openAuth': S.view = 'auth'; S.authError = null; render(); break;
+      case 'closeAuth': S.view = null; S.authDismissed = true; render(); break;
+      case 'guestContinue': S.view = null; S.authDismissed = true; S.authError = null; render(); break;
+      case 'openAccount':
+        if (!authUser) break;
+        modal('החשבון שלי', 'מחוברת בתור <b>' + esc(authUser.name) + '</b><br><span dir="ltr">' + esc(authUser.email) + '</span>', '<button class="btn" data-a="logout">התנתקות מהחשבון</button>');
+        break;
+      case 'logout': doLogout(); break;
       case 'detect':
         S.onboard = 'detecting'; render();
         runScan('baseline').then(function (d) {
@@ -398,25 +441,112 @@ import * as L from './logic.js';
     }
   });
   root.addEventListener('submit', function (e) {
+    if (e.target.matches('[data-form="auth"]')) {
+      e.preventDefault();
+      submitAuth(e.target);
+      return;
+    }
     if (!e.target.matches('[data-form="add"]')) return;
     e.preventDefault();
     var inp = e.target.querySelector('input'); var val = norm(inp.value);
     if (val) { addItem(val, 1, 'ידני'); render(); var n = root.querySelector('#addItem'); if (n) n.focus(); }
   });
   document.getElementById('resetDemo').addEventListener('click', function () {
-    clearInterval(agentTimer); agent = null; S = initial(); render();
+    clearInterval(agentTimer); agent = null; S = initial(); S.authDismissed = Boolean(authUser); render();
   });
 
-  // ---------- Stage 2: shopping list synced to Netlify Database via /api/list ----------
-  // Works offline too: if the API is unreachable the list stays in localStorage.
+  // ---------- Auth & Household Sync (Netlify Functions + Netlify Database) ----------
   var HH_KEY = 'fridgechef-household';
+  var AUTH_TOKEN_KEY = 'fridgechef-token';
+  var AUTH_USER_KEY = 'fridgechef-user';
+  function newHouseholdId() {
+    return 'hh-' + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  }
   var householdId = (function () {
     try {
       var id = localStorage.getItem(HH_KEY);
-      if (!id) { id = 'hh-' + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); localStorage.setItem(HH_KEY, id); }
+      if (!id) { id = newHouseholdId(); localStorage.setItem(HH_KEY, id); }
       return id;
     } catch (e) { return 'hh-' + String(Date.now()); }
   })();
+  var authToken = (function () { try { return localStorage.getItem(AUTH_TOKEN_KEY) || null; } catch (e) { return null; } })();
+  var authUser = (function () { try { var u = localStorage.getItem(AUTH_USER_KEY); return u ? JSON.parse(u) : null; } catch (e) { return null; } })();
+  if (authUser && authUser.householdId) { householdId = authUser.householdId; }
+
+  var AUTH_ERRORS = {
+    email_taken: 'כבר קיים חשבון עם האימייל הזה. נסי להתחבר.',
+    invalid_credentials: 'אימייל או סיסמה שגויים.',
+    invalid_email: 'נא להזין כתובת אימייל תקינה.',
+    invalid_password: 'הסיסמה חייבת להכיל לפחות 6 תווים.',
+    invalid_name: 'נא להזין שם מלא (לפחות 2 תווים).',
+    storage_unavailable: 'השרת לא זמין כרגע. נסי שוב בעוד רגע או המשיכי כאורחת.'
+  };
+
+  function saveAuth(token, user) {
+    authToken = token; authUser = user;
+    try {
+      if (token && user) {
+        localStorage.setItem(AUTH_TOKEN_KEY, token);
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+        householdId = user.householdId;
+        localStorage.setItem(HH_KEY, householdId);
+      } else {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        localStorage.removeItem(AUTH_USER_KEY);
+      }
+    } catch (e) {}
+  }
+
+  function submitAuth(form) {
+    var isReg = S.authMode === 'register';
+    var payload = {
+      email: (form.email && form.email.value || '').trim(),
+      password: (form.password && form.password.value) || ''
+    };
+    if (isReg) payload.name = (form.name && form.name.value || '').trim();
+    S.authBusy = true; S.authError = null; render();
+    fetch('/api/auth/' + (isReg ? 'register' : 'login'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-household-id': householdId },
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      S.authBusy = false;
+      if (!res.ok) {
+        S.authError = AUTH_ERRORS[res.data.error] || 'שגיאה בהתחברות. נסי שוב.';
+        render(); return;
+      }
+      var switched = res.data.user.householdId !== householdId;
+      saveAuth(res.data.token, res.data.user);
+      if (switched) { S = initial(); }
+      S.view = null; S.authDismissed = true; S.authError = null;
+      lastSent = null; syncReady = false;
+      render();
+      toast((isReg ? 'החשבון נוצר! שלום, ' : 'ברוכה הבאה, ') + res.data.user.name);
+      loadHouseholdData();
+    }).catch(function () {
+      S.authBusy = false;
+      S.authError = AUTH_ERRORS.storage_unavailable;
+      render();
+    });
+  }
+
+  function doLogout() {
+    var tok = authToken;
+    if (tok) {
+      fetch('/api/auth/logout', { method: 'POST', headers: { authorization: 'Bearer ' + tok } }).catch(function () {});
+    }
+    saveAuth(null, null);
+    householdId = newHouseholdId();
+    try { localStorage.setItem(HH_KEY, householdId); } catch (e) {}
+    clearInterval(agentTimer); agent = null; serverHistory = null;
+    S = initial(); S.view = 'auth'; S.authDismissed = false;
+    lastSent = null; syncReady = false;
+    render();
+    toast('התנתקת מהחשבון');
+  }
+
   var syncReady = false, lastSent = null, syncTimer = null;
   function setSync(state) {
     var el = document.getElementById('syncStatus');
@@ -424,7 +554,9 @@ import * as L from './logic.js';
   }
   function listPayload() { return JSON.stringify({ items: S.list.map(function (i) { return { name: i.name, qty: i.qty, sources: i.sources }; }) }); }
   function api(method, body, path) {
-    return fetch(path || '/api/list', { method: method, headers: { 'content-type': 'application/json', 'x-household-id': householdId }, body: body })
+    var headers = { 'content-type': 'application/json', 'x-household-id': householdId };
+    if (authToken) headers.authorization = 'Bearer ' + authToken;
+    return fetch(path || '/api/list', { method: method, headers: headers, body: body })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
   }
   function scheduleSync() {
@@ -437,14 +569,7 @@ import * as L from './logic.js';
       api('PUT', body).then(function () { lastSent = body; setSync('cloud'); }).catch(function () { setSync('local'); });
     }, 600);
   }
-  api('GET').then(function (data) {
-    syncReady = true;
-    if (data.items.length) { S.list = data.items; lastSent = listPayload(); render(); }
-    else { scheduleSync(); }
-    setSync('cloud');
-  }).catch(function () { setSync('local'); });
 
-  // ---------- Stage 3: baseline inventory + finished orders (data only, never photos) ----------
   var serverHistory = null; // habit history learned from this household's saved orders
   function itemsPayload(items) { return JSON.stringify({ items: items.map(function (i) { return { name: i.name, qty: i.qty, cat: i.cat, sources: i.sources }; }) }); }
   function saveBaseline() {
@@ -454,7 +579,7 @@ import * as L from './logic.js';
   }
   function loadHistory() {
     api('GET', undefined, '/api/orders').then(function (d) {
-      serverHistory = d.orders > 0 ? d.history : null; // until the first real order, the demo history is used
+      serverHistory = d.orders > 0 ? d.history : null;
       render();
     }).catch(function () {});
   }
@@ -463,15 +588,31 @@ import * as L from './logic.js';
     var body = JSON.stringify({ store: S.store, items: S.list.map(function (i) { return { name: i.name, qty: i.qty }; }) });
     api('POST', body, '/api/orders').then(loadHistory).catch(function () { setSync('local'); });
   }
-  api('GET', undefined, '/api/baseline').then(function (d) {
-    if (d.items.length) {
-      if (STORES.indexOf(d.store) >= 0) S.store = d.store;
-      S.baseline = d.items.map(function (b) { return { name: b.name, cat: b.cat, qty: b.qty }; });
-      if (!S.onboarded) { S.onboarded = true; S.tab = 'home'; }
-      render();
-    } else if (S.onboarded) { saveBaseline(); }
-  }).catch(function () {});
-  loadHistory();
+   function loadHouseholdData() {
+    api('GET').then(function (data) {
+      syncReady = true;
+      if (data.items.length) { S.list = data.items; lastSent = listPayload(); render(); }
+      else { scheduleSync(); }
+      setSync('cloud');
+    }).catch(function () { setSync('local'); });
+    api('GET', undefined, '/api/baseline').then(function (d) {
+      if (d.items.length) {
+        if (STORES.indexOf(d.store) >= 0) S.store = d.store;
+        S.baseline = d.items.map(function (b) { return { name: b.name, cat: b.cat, qty: b.qty }; });
+        if (!S.onboarded) { S.onboarded = true; S.tab = 'home'; }
+        render();
+      } else if (S.onboarded) { saveBaseline(); }
+    }).catch(function () {});
+    loadHistory();
+  }
+
+  if (authToken) {
+    fetch('/api/auth/me', { headers: { authorization: 'Bearer ' + authToken } })
+      .then(function (r) { if (r.status === 401) { saveAuth(null, null); render(); return null; } return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.user) { saveAuth(authToken, d.user); render(); } })
+      .catch(function () {});
+  }
+  loadHouseholdData();
   api('GET', undefined, '/api/recipes').then(function (d) {
     if (d.recipes && d.recipes.length) { RECIPES = d.recipes; render(); }
   }).catch(function () {});
