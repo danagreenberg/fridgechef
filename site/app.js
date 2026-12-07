@@ -1,5 +1,5 @@
-/* FridgeChef demo. Detection, prices and promos are still fixed demo data; the household's data
-   (list, baseline inventory, finished orders) is saved via Netlify Functions in Netlify Database. */
+/* FridgeChef app. Household data (list, baseline, store, orders) lives in Netlify Database,
+   and scan, recipes, and cart deal-scoring run via Netlify Functions (with offline demo fallback). */
 import * as L from './logic.js';
 (function () {
   'use strict';
@@ -86,6 +86,9 @@ import * as L from './logic.js';
   if (!S.authMode) S.authMode = 'login';
   var agentTimer = null;
   var agent = null;
+  var uploadedImage = null; // transient in-memory photo only — never saved to localStorage or DB
+  var detectedBaseline = FULL_FRIDGE;
+  var scannedFridge = EMPTY_FRIDGE;
 
   function load() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
   function save() { try { var c = Object.assign({}, S, { view: null, photoUrl: null }); localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
@@ -96,7 +99,7 @@ import * as L from './logic.js';
   function money(n) { return '₪' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, ''); }
   var missingItems = L.missingItems;
   function currentFridge() {
-    if (S.scanned) return EMPTY_FRIDGE;
+    if (S.scanned) return scannedFridge;
     var m = {}; S.baseline.forEach(function (b) { m[b.name] = b.qty; }); return m;
   }
   function habitSuggestions() { return L.habitSuggestions(serverHistory || HISTORY, S.list, HABIT_RATIO); }
@@ -130,10 +133,10 @@ import * as L from './logic.js';
         '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
         '<button class="btn" data-a="detect">זיהוי המוצרים</button>';
     } else if (S.onboard === 'detecting') {
-      sheet = '<h2>מזהה מוצרים…</h2><p class="muted">בדמו הזיהוי קבוע ולא נשלח לשום שרת.</p>';
+      sheet = '<h2>מזהה מוצרים…</h2><p class="muted">התמונה מעובדת בזיכרון בלבד ולא נשמרת בשרת.</p>';
     } else {
-      sheet = '<h2>' + FULL_FRIDGE.length + ' מוצרים זוהו</h2><div class="chips">' +
-        FULL_FRIDGE.map(function (f) { return '<span>' + esc(f.name) + (f.qty > 1 ? ' ×' + f.qty : '') + '</span>'; }).join('') + '</div>' +
+      sheet = '<h2>' + detectedBaseline.length + ' מוצרים זוהו</h2><div class="chips">' +
+        detectedBaseline.map(function (f) { return '<span>' + esc(f.name) + (f.qty > 1 ? ' ×' + f.qty : '') + '</span>'; }).join('') + '</div>' +
         '<div><div class="muted" style="margin-bottom:6px">רשת</div><div class="chips">' +
         STORES.map(function (s) { return '<button class="mini' + (s === S.store ? ' pop' : '') + '" style="margin:0" data-a="store" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div></div>' +
         '<button class="btn" data-a="saveBaseline">שמירת מלאי הבסיס</button>';
@@ -188,7 +191,7 @@ import * as L from './logic.js';
 
   function viewHome() {
     var habits = habitSuggestions().length;
-    var missingCount = missingItems(S.baseline, EMPTY_FRIDGE).length;
+    var missingCount = missingItems(S.baseline, scannedFridge).length;
     var steps = [
       { t: 'סריקת מקרר', d: S.scanned ? 'נמצאו ' + missingCount + ' חסרים מול מלאי הבסיס' : 'מצלמים את המקרר שהתרוקן', done: S.scanned, a: 'openScan', cta: 'סריקת מקרר' },
       { t: 'בדיקת הרשימה', d: S.scanned ? S.list.length + ' פריטים · אפשר להוסיף ידנית, מהרגלים וממתכונים' : 'חוסרים, הרגלים ומתכונים ברשימה אחת', done: S.cartBuilt, a: 'tab', v: 'list', cta: 'מעבר לרשימה' },
@@ -219,7 +222,7 @@ import * as L from './logic.js';
     var body = '';
     var img = S.photoUrl || PHOTO;
     if (S.scan === 'result') {
-      var miss = missingItems(S.baseline, EMPTY_FRIDGE);
+      var miss = missingItems(S.baseline, scannedFridge);
       body = '<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>' + miss.length + ' חסרים</h2><span class="muted">מול מלאי הבסיס</span></div>' +
         '<div>' + miss.map(function (m) { return '<div class="line"><span class="name">' + esc(m.name) + '</span><span class="muted" style="margin-right:auto">חסר ' + m.qty + '</span></div>'; }).join('') + '</div>' +
         '<button class="btn" data-a="createList">יצירת רשימה</button></div>';
@@ -326,13 +329,25 @@ import * as L from './logic.js';
     S.tab = 'cart'; S.view = null;
     if (S.blockSite) { agent = { blocked: true }; render(); return; }
     agent = { rows: [], done: false };
-    var queue = S.list.slice();
     render();
-    agentTimer = setInterval(function () {
-      if (!queue.length) { clearInterval(agentTimer); agent.done = true; S.cartBuilt = true; S.lastSavings = L.totalSavings(agent.rows); if (S.tab === 'cart') render(); return; }
-      agent.rows.push(bestDeal(queue.shift()));
-      if (S.tab === 'cart') render();
-    }, 280);
+    var reveal = function (scoredRows) {
+      var queue = scoredRows.slice();
+      agentTimer = setInterval(function () {
+        if (!queue.length) { clearInterval(agentTimer); agent.done = true; S.cartBuilt = true; S.lastSavings = L.totalSavings(agent.rows); if (S.tab === 'cart') render(); return; }
+        agent.rows.push(queue.shift());
+        if (S.tab === 'cart') render();
+      }, 220);
+    };
+    var payload = JSON.stringify({ store: S.store, items: S.list.map(function (i) { return { name: i.name, qty: i.qty }; }) });
+    api('POST', payload, '/api/cart')
+      .then(function (d) { reveal(d.rows); })
+      .catch(function () { reveal(S.list.map(bestDeal)); });
+  }
+
+  function runScan(mode) {
+    var body = { mode: mode, baselineNames: S.baseline.map(function (b) { return b.name; }) };
+    if (uploadedImage) { body.imageBase64 = uploadedImage.base64; body.mimeType = uploadedImage.mimeType; }
+    return api('POST', JSON.stringify(body), '/api/scan');
   }
 
   // ---------- Events ----------
@@ -351,24 +366,37 @@ import * as L from './logic.js';
       case 'logout': doLogout(); break;
       case 'detect':
         S.onboard = 'detecting'; render();
-        setTimeout(function () { S.onboard = 'done'; render(); }, 1200); break;
+        runScan('baseline').then(function (d) {
+          if (d.items && d.items.length) detectedBaseline = d.items;
+          uploadedImage = null; S.onboard = 'done'; render();
+        }).catch(function () {
+          detectedBaseline = FULL_FRIDGE; uploadedImage = null; S.onboard = 'done'; render();
+        }); break;
       case 'store': S.store = v; render(); break;
       case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); saveBaseline(); break;
       case 'saveBaseline':
-        S.baseline = FULL_FRIDGE.map(function (f) { return Object.assign({}, f); });
-        S.onboarded = true; S.tab = 'home'; S.photoUrl = null; render(); toast('מלאי הבסיס נשמר');
+        S.baseline = detectedBaseline.map(function (f) { return Object.assign({}, f); });
+        S.onboarded = true; S.tab = 'home'; S.photoUrl = null; uploadedImage = null; render(); toast('מלאי הבסיס נשמר');
         saveBaseline(); break;
       case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; render(); break;
       case 'tab': S.tab = v; S.view = null; render(); break;
       case 'openScan': S.view = 'scan'; S.scan = 'camera'; render(); break;
-      case 'closeView': S.view = null; S.photoUrl = null; render(); break;
+      case 'closeView': S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
       case 'doScan':
         if (S.scan === 'scanning') return;
         S.scan = 'scanning'; render();
-        setTimeout(function () { S.scan = L.isLowQuality({ confidence: S.darkPhoto ? 0.41 : 0.91, items: S.darkPhoto ? 1 : 6 }) ? 'lowq' : 'result'; render(); }, 1300); break;
+        runScan('fridge').then(function (d) {
+          uploadedImage = null;
+          if (d.lowQuality) { S.scan = 'lowq'; render(); return; }
+          var map = {}; (d.items || []).forEach(function (it) { map[it.name] = it.qty; });
+          scannedFridge = map; S.scan = 'result'; render();
+        }).catch(function () {
+          uploadedImage = null; scannedFridge = EMPTY_FRIDGE;
+          S.scan = L.isLowQuality({ confidence: S.darkPhoto ? 0.41 : 0.91, items: S.darkPhoto ? 1 : 6 }) ? 'lowq' : 'result'; render();
+        }); break;
       case 'retake': S.darkPhoto = false; S.scan = 'camera'; render(); break;
       case 'createList':
-        missingItems(S.baseline, EMPTY_FRIDGE).forEach(function (m) { addItem(m.name, m.qty, 'מקרר'); });
+        missingItems(S.baseline, scannedFridge).forEach(function (m) { addItem(m.name, m.qty, 'מקרר'); });
         S.scanned = true; S.view = null; S.photoUrl = null; S.tab = 'list'; render(); toast('הרשימה נוצרה מהחוסרים'); break;
       case 'rtab': S.recipeTab = v; render(); break;
       case 'addRecipe':
@@ -399,8 +427,17 @@ import * as L from './logic.js';
   root.addEventListener('change', function (e) {
     var t = e.target;
     if (t.matches('[data-upload]') && t.files && t.files[0]) {
+      var file = t.files[0];
       if (S.photoUrl) URL.revokeObjectURL(S.photoUrl);
-      S.photoUrl = URL.createObjectURL(t.files[0]); render(); toast('התמונה נטענה — בדמו הזיהוי קבוע');
+      S.photoUrl = URL.createObjectURL(file);
+      var reader = new FileReader();
+      reader.onload = function () {
+        var res = String(reader.result || '');
+        var idx = res.indexOf(',');
+        uploadedImage = idx > -1 ? { base64: res.slice(idx + 1), mimeType: file.type || 'image/jpeg' } : null;
+      };
+      reader.readAsDataURL(file);
+      render(); toast('התמונה נטענה לסריקה');
     }
   });
   root.addEventListener('submit', function (e) {
@@ -551,7 +588,7 @@ import * as L from './logic.js';
     var body = JSON.stringify({ store: S.store, items: S.list.map(function (i) { return { name: i.name, qty: i.qty }; }) });
     api('POST', body, '/api/orders').then(loadHistory).catch(function () { setSync('local'); });
   }
-  function loadHouseholdData() {
+   function loadHouseholdData() {
     api('GET').then(function (data) {
       syncReady = true;
       if (data.items.length) { S.list = data.items; lastSent = listPayload(); render(); }
@@ -576,6 +613,9 @@ import * as L from './logic.js';
       .catch(function () {});
   }
   loadHouseholdData();
+  api('GET', undefined, '/api/recipes').then(function (d) {
+    if (d.recipes && d.recipes.length) { RECIPES = d.recipes; render(); }
+  }).catch(function () {});
 
   render();
 })();
