@@ -123,7 +123,7 @@ import * as L from './logic.js';
   // ---------- Views ----------
   function viewOnboard() {
     var img = S.photoUrl || PHOTO;
-    var tags = S.onboard === 'done' ? TAGS.map(function (t, i) {
+    var tags = S.onboard === 'done' && detectSource !== 'vision' ? TAGS.map(function (t, i) {
       return '<span class="tag" style="right:' + t.r + '%;top:' + t.t + '%;animation-delay:' + (i * 0.12) + 's"><i></i>' + esc(t.name) + '</span>';
     }).join('') : '';
     var sheet;

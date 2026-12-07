@@ -28,3 +28,17 @@ npm run coverage  # tests + coverage report (threshold 85%)
 ## Deploy
 Connected to Netlify: push / merge to `main` → production. Pull request → Deploy Preview link.
 Netlify runs `npm test` before publishing, so a failing test blocks the deploy.
+
+## AI (stage 4)
+All model calls go through `netlify/functions/lib/ai/adapter.mjs` (AIProviderAdapter):
+
+| env var | default | |
+|---|---|---|
+| `AI_PROVIDER` | `gemini` | `gemini` · `anthropic` · `ollama` |
+| `AI_VISION_MODEL` / `AI_TEXT_MODEL` | per provider | optional overrides |
+| `OLLAMA_BASE_URL` | — | local Ollama, e.g. `http://localhost:11434` |
+
+On Netlify, credentials come from **Netlify AI Gateway** (billed in Netlify credits) — no API keys in the repo.
+Agents (`lib/ai/agents.mjs`): fridge scanner (photo → items, Zod-validated, 1 retry) and product matcher
+(maps unknown list items to real catalog products; shown to the shopper as a substitution to approve).
+Without a provider the endpoints return demo data.
