@@ -94,7 +94,8 @@ export function createCartHandler(matcher = null) {
     const rows = v.items.map((item) => {
       const key = matched.get(item.key);
       if (!key) return bestDeal(item, catalog);
-      return { ...bestDeal({ ...item, key }, catalog), item, matched: key, matchedBy: 'ai' };
+      // AI matches are suggestions: flagged as a substitution so the shopper approves them in the cart
+      return { ...bestDeal({ ...item, key }, catalog), item, matched: key, matchedBy: 'ai', sub: true };
     });
     const totalCost = round2(rows.reduce((sum, r) => sum + (r.cost || 0), 0));
     const savings = round2(totalSavings(rows));

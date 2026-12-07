@@ -42,7 +42,8 @@ export function matchPrompt(names, catalogKeys) {
     `Store product list: ${JSON.stringify(catalogKeys)}`,
     `Shopper items: ${JSON.stringify(names)}`,
     'For each shopper item return the single best matching product from the store list (same product, synonyms, spelling or plural variants).',
-    'If nothing in the store list is the same kind of product, return null. Never invent products that are not in the list.',
+    'Match only the SAME product (generic name, brand-less, spelling or plural variants, e.g. "עגבניה" → "עגבניות"). A different product or variant (e.g. sweet cream vs cooking cream) → null.',
+    'Never invent products that are not in the list.',
     'Reply with JSON only: {"matches": [{"name": shopper item, "key": store product or null}]}'
   ].join('\n');
 }

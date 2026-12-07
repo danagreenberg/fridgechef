@@ -123,7 +123,7 @@ describe('product-matching agent through /api/cart', () => {
     const body = await res.json();
     expect(body.aiMatched).toBe(1);
     const milk = body.rows.find((r) => r.item.key === 'חלב');
-    expect(milk).toMatchObject({ matched: 'חלב 3%', matchedBy: 'ai', product: 'חלב 3% טרה 1 ל׳' });
+    expect(milk).toMatchObject({ matched: 'חלב 3%', matchedBy: 'ai', product: 'חלב 3% טרה 1 ל׳', sub: true });
     expect(body.rows.find((r) => r.item.key === 'שוקו').matchedBy).toBeUndefined();
   });
   it('known items never reach the AI; AI failure falls back to the catalog', async () => {
