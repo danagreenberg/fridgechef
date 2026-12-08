@@ -380,7 +380,13 @@ import * as L from './logic.js';
       case 'guestContinue': S.view = null; S.authDismissed = true; S.authError = null; render(); break;
       case 'openAccount':
         if (!authUser) break;
-        modal('החשבון שלי', 'מחוברת בתור <b>' + esc(authUser.name) + '</b><br><span dir="ltr">' + esc(authUser.email) + '</span>', '<button class="btn" data-a="logout">התנתקות מהחשבון</button>');
+        openAccountModal();
+        break;
+      case 'createInvite': createHouseholdInvite(); break;
+      case 'copyInvite':
+        if (v) {
+          try { navigator.clipboard.writeText(v).then(function () { toast('קוד ההזמנה הועתק'); }, function () { toast('לא הצלחתי להעתיק'); }); } catch (err) { toast('לא הצלחתי להעתיק'); }
+        }
         break;
       case 'logout': doLogout(); break;
       case 'detect':
@@ -465,6 +471,11 @@ import * as L from './logic.js';
     if (e.target.matches('[data-form="auth"]')) {
       e.preventDefault();
       submitAuth(e.target);
+      return;
+    }
+    if (e.target.matches('[data-form="joinHousehold"]')) {
+      e.preventDefault();
+      submitJoinHousehold(e.target);
       return;
     }
     if (!e.target.matches('[data-form="add"]')) return;
@@ -566,6 +577,80 @@ import * as L from './logic.js';
     lastSent = null; syncReady = false;
     render();
     toast('התנתקת מהחשבון');
+  }
+
+  var activeInviteCode = null;
+  var householdMembers = null;
+
+  function renderAccountModalBody() {
+    var membersHtml = householdMembers && householdMembers.length
+      ? '<div style="margin-top:8px"><span class="muted">חברים במשק הבית:</span><div class="chips" style="margin-top:6px">' +
+        householdMembers.map(function (m) { return '<span>' + esc(m.name) + '</span>'; }).join('') + '</div></div>'
+      : '';
+    var inviteHtml = activeInviteCode
+      ? '<div class="card" style="background:var(--soft);display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">' +
+        '<span><span class="muted" style="display:block;font-size:11px">קוד הזמנה (תקף ל־7 ימים)</span><b dir="ltr" style="font-size:20px;letter-spacing:3px">' + esc(activeInviteCode) + '</b></span>' +
+        '<button type="button" class="mini pop" style="margin:0" data-a="copyInvite" data-v="' + esc(activeInviteCode) + '">העתקה</button></div>'
+      : '<button type="button" class="btn pop" style="margin-top:10px" data-a="createInvite">יצירת קוד הזמנה למשק הבית</button>';
+    var joinHtml = '<form data-form="joinHousehold" style="display:flex;gap:8px;margin-top:10px">' +
+      '<input name="code" dir="ltr" placeholder="קוד הזמנה (6 תווים)" maxlength="12" style="flex:1;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font-size:15px;text-transform:uppercase" required>' +
+      '<button type="submit" class="mini" style="margin:0;height:44px;padding:0 16px;background:var(--dark);color:#fff;border:0;font-weight:700">הצטרפות</button></form>';
+    return 'מחוברת בתור <b>' + esc(authUser.name) + '</b><br><span dir="ltr">' + esc(authUser.email) + '</span>' +
+      membersHtml + inviteHtml + joinHtml;
+  }
+
+  function openAccountModal() {
+    var existing = root.querySelector('.modal');
+    if (existing) existing.remove();
+    modal('החשבון ומשק הבית', renderAccountModalBody(), '<button class="btn" data-a="logout">התנתקות מהחשבון</button>');
+    if (authToken) {
+      fetch('/api/auth/members', { headers: { authorization: 'Bearer ' + authToken } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (d && Array.isArray(d.members)) {
+            householdMembers = d.members;
+            var p = root.querySelector('.modal .box > p');
+            if (p) p.innerHTML = renderAccountModalBody();
+          }
+        }).catch(function () {});
+    }
+  }
+
+  function createHouseholdInvite() {
+    if (!authToken) return;
+    fetch('/api/auth/invite', { method: 'POST', headers: { authorization: 'Bearer ' + authToken } })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        activeInviteCode = d.code;
+        var p = root.querySelector('.modal .box > p');
+        if (p) p.innerHTML = renderAccountModalBody();
+        toast('נוצר קוד הזמנה: ' + d.code);
+      }).catch(function () { toast('לא הצלחתי ליצור קוד הזמנה כרגע'); });
+  }
+
+  function submitJoinHousehold(form) {
+    if (!authToken) return;
+    var code = (form.code && form.code.value || '').trim().toUpperCase();
+    if (!code) return;
+    fetch('/api/auth/join', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + authToken },
+      body: JSON.stringify({ code: code })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      if (!res.ok) {
+        var msg = res.data.error === 'invite_not_found_or_expired' ? 'קוד ההזמנה לא נמצא או שפג תוקפו' : 'קוד הזמנה לא תקין';
+        toast(msg); return;
+      }
+      saveAuth(authToken, res.data.user);
+      activeInviteCode = null; householdMembers = null;
+      S = initial(); S.authDismissed = true;
+      lastSent = null; syncReady = false;
+      render();
+      toast('הצטרפת למשק הבית המשותף!');
+      loadHouseholdData();
+    }).catch(function () { toast('שגיאה בחיבור לשרת'); });
   }
 
   var syncReady = false, lastSent = null, syncTimer = null;

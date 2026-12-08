@@ -1,4 +1,5 @@
 import { getDb, tx } from './lib/db.mjs';
+import { dbAuthStore } from './lib/auth-store.mjs';
 import { createOrdersHandler } from './lib/household-api.mjs';
 
 export default createOrdersHandler({
@@ -27,5 +28,5 @@ export default createOrdersHandler({
       return { id: rows[0].id, createdAt: rows[0].created_at, items: items.length };
     });
   }
-});
+}, undefined, dbAuthStore);
 export const config = { path: '/api/orders' };

@@ -1,7 +1,8 @@
 // GET /api/list  → this household's shopping list
 // PUT /api/list  → replace it ({ items: [{ name, qty, sources }] })
-// Household is identified by the X-Household-Id header; every query filters by it.
+// Enforces Bearer session token for registered households; falls back to X-Household-Id for guests.
 import { getDb, tx } from './lib/db.mjs';
+import { dbAuthStore } from './lib/auth-store.mjs';
 import { createListHandler } from './lib/list-api.mjs';
 
 export default createListHandler({
@@ -23,5 +24,5 @@ export default createListHandler({
       }
     });
   }
-});
+}, dbAuthStore);
 export const config = { path: '/api/list' };

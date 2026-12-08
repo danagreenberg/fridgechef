@@ -2,15 +2,16 @@
 //   /api/baseline  GET / PUT  — the "full fridge" baseline inventory + preferred store
 //   /api/orders    GET / POST — finished shopping rounds → habit history
 // Storage is injected so the handlers are unit-testable without a database.
-import { HOUSEHOLD_RE, bad, validateItems } from './list-api.mjs';
+import { bad, validateItems } from './list-api.mjs';
+import { resolveHousehold } from './auth-api.mjs';
 import { historyFromOrders } from '../../../site/logic.js';
 
-function guarded(run) {
+function guarded(run, authStore = null) {
   return async (req) => {
-    const householdId = req.headers.get('x-household-id') || '';
-    if (!HOUSEHOLD_RE.test(householdId)) return bad('missing_or_invalid_household', 401);
     try {
-      return await run(req, householdId);
+      const auth = await resolveHousehold(req, authStore);
+      if (auth.response) return auth.response;
+      return await run(req, auth.householdId);
     } catch (e) {
       console.error('household api error', e);
       return bad('storage_unavailable', 503);
@@ -33,7 +34,7 @@ export const DEFAULT_STORE = STORES[0];
  * store: { getBaseline(h) → { store, items }, replaceBaseline(h, items, storeName | null) }
  * The preferred store is optional on PUT: omitted → left unchanged. (Idea and first version: Or, PR #2.)
  */
-export function createBaselineHandler(store) {
+export function createBaselineHandler(store, authStore = null) {
   return guarded(async (req, h) => {
     if (req.method === 'GET') {
       const data = (await store.getBaseline(h)) || {};
@@ -51,11 +52,11 @@ export function createBaselineHandler(store) {
       return Response.json({ store: shop ?? null, items: r.items });
     }
     return bad('method_not_allowed', 405);
-  });
+  }, authStore);
 }
 
 /** store: { listOrders(h) → [{ createdAt, items }], addOrder(h, { store, items }) → { id, createdAt } } */
-export function createOrdersHandler(store, now = () => new Date()) {
+export function createOrdersHandler(store, now = () => new Date(), authStore = null) {
   return guarded(async (req, h) => {
     if (req.method === 'GET') {
       const orders = await store.listOrders(h);
@@ -70,5 +71,5 @@ export function createOrdersHandler(store, now = () => new Date()) {
       return Response.json(saved, { status: 201 });
     }
     return bad('method_not_allowed', 405);
-  });
+  }, authStore);
 }

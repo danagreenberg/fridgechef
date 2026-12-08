@@ -1,6 +1,7 @@
 // Pure request handling for /api/list — no DB import, so it is unit-testable.
 // The storage is injected: { getItems(householdId), replaceItems(householdId, items) }.
 import { norm } from '../../../site/logic.js';
+import { resolveHousehold } from './auth-api.mjs';
 
 export const SOURCES = ['מקרר', 'ידני', 'הרגל', 'מתכון'];
 export const MAX_ITEMS = 200;
@@ -32,11 +33,12 @@ export function validateItems(body) {
   return { items: [...seen.values()] };
 }
 
-export function createListHandler(store) {
+export function createListHandler(store, authStore = null) {
   return async (req) => {
-    const householdId = req.headers.get('x-household-id') || '';
-    if (!HOUSEHOLD_RE.test(householdId)) return bad('missing_or_invalid_household', 401);
     try {
+      const auth = await resolveHousehold(req, authStore);
+      if (auth.response) return auth.response;
+      const householdId = auth.householdId;
       if (req.method === 'GET') {
         return Response.json({ items: await store.getItems(householdId) });
       }
