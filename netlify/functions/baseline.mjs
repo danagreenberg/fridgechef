@@ -1,4 +1,5 @@
 import { getDb, tx } from './lib/db.mjs';
+import { dbAuthStore } from './lib/auth-store.mjs';
 import { createBaselineHandler } from './lib/household-api.mjs';
 
 export default createBaselineHandler({
@@ -32,5 +33,5 @@ export default createBaselineHandler({
       }
     });
   }
-});
+}, dbAuthStore);
 export const config = { path: '/api/baseline' };

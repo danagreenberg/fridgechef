@@ -1,11 +1,14 @@
-// Pure request handling for /api/auth/* (register, login, logout, me).
+// Pure request handling for /api/auth/* (register, login, logout, me, invite, join, members)
+// plus resolveHousehold() for enforcing Bearer session tokens on household data endpoints.
 // Uses Node built-in scrypt + timingSafeEqual (zero external dependencies).
-// Storage is injected so every route and error branch is 100% unit-testable.
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { HOUSEHOLD_RE, bad } from './list-api.mjs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const INVITE_CODE_RE = /^[A-Z0-9]{6,12}$/;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;   // 7 days
 
 export function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
@@ -22,6 +25,15 @@ export function verifyPassword(password, stored) {
   const expected = Buffer.from(expectedHex, 'hex');
   if (actual.length !== expected.length) return false;
   return timingSafeEqual(actual, expected);
+}
+
+export function generateInviteCode(length = 6) {
+  const bytes = randomBytes(length);
+  let code = '';
+  for (let i = 0; i < length; i++) {
+    code += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  }
+  return code;
 }
 
 export function validateRegister(body) {
@@ -50,12 +62,50 @@ export function extractToken(req) {
   return match ? match[1] : null;
 }
 
+/**
+ * Resolve the authorized householdId for data endpoints (/api/list, /api/baseline, /api/orders).
+ * - If an Authorization header is sent, the Bearer token MUST be valid and non-expired,
+ *   and its session user's householdId is authoritative (prevents X-Household-Id spoofing).
+ * - If no Authorization header is sent (guest mode), X-Household-Id is accepted ONLY if
+ *   no registered account owns that household (otherwise 401 auth_required).
+ */
+export async function resolveHousehold(req, authStore = null, now = () => new Date()) {
+  const authHeader = (req.headers.get('authorization') || '').trim();
+  if (authHeader && authStore) {
+    const token = extractToken(req);
+    if (!token) return { response: bad('invalid_token', 401) };
+    const session = await authStore.findSession(token);
+    if (!session || new Date(session.expiresAt).getTime() <= now().getTime()) {
+      return { response: bad('invalid_session', 401) };
+    }
+    return { householdId: session.user.householdId, user: session.user };
+  }
+
+  const householdId = req.headers.get('x-household-id') || '';
+  if (!HOUSEHOLD_RE.test(householdId)) return { response: bad('missing_or_invalid_household', 401) };
+  if (authStore && typeof authStore.householdHasUsers === 'function') {
+    const owned = await authStore.householdHasUsers(householdId);
+    if (owned) return { response: bad('auth_required', 401) };
+  }
+  return { householdId, user: null };
+}
+
 const publicUser = (u) => ({
   id: u.id,
   name: u.name,
   email: u.email,
   householdId: u.householdId
 });
+
+async function requireSession(req, store, now) {
+  const token = extractToken(req);
+  if (!token) return { response: bad('missing_token', 401) };
+  const session = await store.findSession(token);
+  if (!session || new Date(session.expiresAt).getTime() <= now().getTime()) {
+    return { response: bad('invalid_session', 401) };
+  }
+  return { token, session };
+}
 
 export function createAuthHandler(store, now = () => new Date()) {
   return async (req) => {
@@ -107,13 +157,9 @@ export function createAuthHandler(store, now = () => new Date()) {
 
       if (action === 'me') {
         if (req.method !== 'GET') return bad('method_not_allowed', 405);
-        const token = extractToken(req);
-        if (!token) return bad('missing_token', 401);
-        const session = await store.findSession(token);
-        if (!session || new Date(session.expiresAt).getTime() <= now().getTime()) {
-          return bad('invalid_session', 401);
-        }
-        return Response.json({ user: publicUser(session.user) });
+        const auth = await requireSession(req, store, now);
+        if (auth.response) return auth.response;
+        return Response.json({ user: publicUser(auth.session.user) });
       }
 
       if (action === 'logout') {
@@ -122,6 +168,47 @@ export function createAuthHandler(store, now = () => new Date()) {
         if (!token) return bad('missing_token', 401);
         await store.deleteSession(token);
         return Response.json({ ok: true });
+      }
+
+      if (action === 'invite') {
+        if (req.method !== 'POST') return bad('method_not_allowed', 405);
+        const auth = await requireSession(req, store, now);
+        if (auth.response) return auth.response;
+        const code = generateInviteCode();
+        const expiresAt = new Date(now().getTime() + INVITE_TTL_MS);
+        await store.createInvite({
+          code,
+          householdId: auth.session.user.householdId,
+          createdBy: auth.session.user.id,
+          expiresAt
+        });
+        return Response.json({ code, expiresAt: expiresAt.toISOString() }, { status: 201 });
+      }
+
+      if (action === 'join') {
+        if (req.method !== 'POST') return bad('method_not_allowed', 405);
+        const auth = await requireSession(req, store, now);
+        if (auth.response) return auth.response;
+        let body;
+        try { body = await req.json(); } catch { return bad('invalid_json'); }
+        const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase().replace(/[\s-]+/g, '') : '';
+        if (!INVITE_CODE_RE.test(code)) return bad('invalid_invite_code', 422);
+
+        const invite = await store.findInvite(code);
+        if (!invite || new Date(invite.expiresAt).getTime() <= now().getTime()) {
+          return bad('invite_not_found_or_expired', 404);
+        }
+        await store.updateUserHousehold(auth.session.user.id, invite.householdId);
+        const updated = { ...auth.session.user, householdId: invite.householdId };
+        return Response.json({ user: publicUser(updated) });
+      }
+
+      if (action === 'members') {
+        if (req.method !== 'GET') return bad('method_not_allowed', 405);
+        const auth = await requireSession(req, store, now);
+        if (auth.response) return auth.response;
+        const members = await store.listHouseholdMembers(auth.session.user.householdId);
+        return Response.json({ members });
       }
 
       return bad('not_found', 404);
