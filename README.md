@@ -43,3 +43,8 @@ On Netlify, credentials come from **Netlify AI Gateway** (billed in Netlify cred
 Agents (`lib/ai/agents.mjs`): fridge scanner (photo → items, Zod-validated, 1 retry) and product matcher
 (maps unknown list items to real catalog products; shown to the shopper as a substitution to approve).
 Without a provider the endpoints return demo data.
+
+## Chrome extension (stage 6)
+`extension/` — fills the Shufersal Online cart from the shopper's own browser (servers are geo-blocked, see
+`spikes/shufersal/`). `/api/match` is the AI agent that picks the right product from real search results.
+Install and usage: [`extension/README.md`](extension/README.md).

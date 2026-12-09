@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "FridgeChef — ממלא עגלה",
+  "version": "0.1.0",
+  "description": "ממלא את העגלה בשופרסל אונליין לפי רשימת הקניות מ־FridgeChef. לא משלם, לא שומר סיסמאות — את בודקת ומשלמת בעצמך.",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "FridgeChef" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://fridgechef-demo-nik7.netlify.app/*",
+    "https://www.shufersal.co.il/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://fridgechef-demo-nik7.netlify.app/*", "https://*--fridgechef-demo-nik7.netlify.app/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.shufersal.co.il/online/*"],
+      "js": ["lib/match.js", "shufersal.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.shufersal.co.il/online/*"],
+      "js": ["page-cart.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}

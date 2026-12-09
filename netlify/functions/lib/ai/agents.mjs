@@ -64,3 +64,27 @@ export function productMatcher(ai) {
     return map;
   };
 }
+
+export const PickSchema = z.object({
+  picks: z.array(z.object({ name: z.string(), code: z.string().nullable() })).max(60)
+});
+
+export function pickPrompt(items) {
+  return [
+    'You help a shopper choose products on a real Israeli supermarket website.',
+    'For each shopping-list item you get the store search results (code, name, price).',
+    'Pick the code of the SAME product the shopper means: same product type and variant (fat %, flavour) — ignore brand, prefer a regular size.',
+    'If none of the results is that product (e.g. oil when the item is cooking cream), return null. Never return a code that is not in that item\'s results.',
+    `Items: ${JSON.stringify(items)}`,
+    'Reply with JSON only: {"picks": [{"name": item name, "code": chosen code or null}]}'
+  ].join('\n');
+}
+
+/** Store-search picker: returns only codes that exist in that item's own candidates. */
+export function storePicker(ai) {
+  return async (items) => {
+    const out = await askValidated(() => ai.text({ prompt: pickPrompt(items) }), PickSchema);
+    const byName = new Map(items.map((i) => [i.name, new Set(i.candidates.map((c) => c.code))]));
+    return out.picks.filter((p) => p.code && byName.has(p.name) && byName.get(p.name).has(p.code));
+  };
+}

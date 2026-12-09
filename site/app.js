@@ -297,6 +297,7 @@ import * as L from './logic.js';
       (done ? '<div class="card dark" style="display:flex;justify-content:space-between;align-items:center"><span>חיסכון ממבצעים</span><b style="color:var(--pop);font-size:22px">' + money(save) + '</b></div>' +
         '<div class="card" style="display:flex;justify-content:space-between"><span class="muted">סה״כ משוער (מחירי דמו)</span><b>' + money(sum) + '</b></div>' +
         '<button class="btn pop" data-a="checkout"' + (pending ? ' disabled' : '') + '>' + (pending ? 'יש תחליף שמחכה לאישורך' : 'מעבר לתשלום באתר הרשת') + '</button>' +
+        (S.store === 'שופרסל אונליין' ? '<button class="btn" data-a="toExtension"' + (pending ? ' disabled' : '') + '>מילוי העגלה בשופרסל (תוסף כרום)</button>' : '') +
         '<p class="muted" style="text-align:center;margin:0">התשלום מתבצע אצלך, באתר הרשת. הסוכן לא משלם.</p>' : '') +
       '</div>' + nav() + '</div>';
   }
@@ -450,6 +451,22 @@ import * as L from './logic.js';
         break;
       case 'resetAgent': agent = null; render(); break;
       case 'newCycle': saveOrder(); clearInterval(agentTimer); agent = null; S.list = []; S.scanned = false; S.cartBuilt = false; S.tab = 'home'; render(); toast('מעולה! נתראה בקנייה הבאה'); break;
+      case 'toExtension':
+        // Stage 6: the Chrome extension fills the real Shufersal cart from the user's own browser (spike: servers are geo-blocked)
+        if (!document.documentElement.getAttribute('data-fridgechef-ext')) {
+          modal('צריך את תוסף FridgeChef', 'התוסף ממלא את העגלה בשופרסל מתוך הדפדפן שלך, אחרי שאת מאשרת כל מוצר. הוא לא משלם ולא שומר סיסמאות. הוראות התקנה: בריפו, בתיקייה extension.', '<a class="btn" href="https://github.com/danagreenberg/fridgechef/tree/main/extension" target="_blank" rel="noopener">הוראות התקנה</a>');
+          break;
+        }
+        var extItems = agent.rows.filter(function (d) { return !d.none; }).map(function (d) { return { name: d.item.name, search: d.matched || d.item.key || d.item.name, qty: d.item.qty }; });
+        var onAck = function (ev) {
+          if (ev.source !== window || !ev.data || ev.data.fc !== 'cart-ok') return;
+          window.removeEventListener('message', onAck);
+          toast(ev.data.count + ' מוצרים נשלחו לתוסף — ממשיכים בשופרסל');
+        };
+        window.addEventListener('message', onAck);
+        window.postMessage({ fc: 'cart', store: S.store, items: extItems }, location.origin);
+        window.open('https://www.shufersal.co.il/online/he/', '_blank', 'noopener'); // inside the click, so it isn't popup-blocked
+        break;
       case 'copyList':
         var text = L.listToText(S.list);
         try { navigator.clipboard.writeText(text).then(function () { toast('הרשימה הועתקה'); }, function () { toast('לא הצלחתי להעתיק'); }); } catch (err) { toast('לא הצלחתי להעתיק'); }
