@@ -36,7 +36,9 @@
 
   /** "2 יח' ב- 22 ₪" → { qty: 2, price: 22 } */
   function parsePromo(text) {
-    var m = String(text || '').match(/(\d+)\s*יח['׳]?\s*ב[-־]?\s*([\d.]+)\s*₪/);
+    var t = String(text || '');
+    var m = t.match(/(\d+)\s*(?:יח['׳]?\s*)?ב[-־]?\s*([\d.]+)\s*₪/) // Shufersal: "2 יח' ב- 22 ₪"
+         || t.match(/(\d+)\s*(?:יח['׳]?\s*)?ב[-־]?\s*₪\s*([\d.]+)/);  // Tiv Taam: "2 ב-₪18.90"
     return m ? { qty: Number(m[1]), price: Number(m[2]) } : null;
   }
 

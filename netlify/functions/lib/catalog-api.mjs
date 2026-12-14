@@ -36,7 +36,8 @@ export const BASE_CATALOG = {
 const STORE_FACTOR = {
   'שופרסל אונליין': 1,
   'רמי לוי': 0.94,
-  'ויקטורי': 0.97
+  'ויקטורי': 0.97,
+  'טיב טעם': 1.06
 };
 
 const round2 = (n) => Math.round(n * 100) / 100;

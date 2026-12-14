@@ -27,7 +27,7 @@ async function readItems(req) {
   return { items: v.items, body };
 }
 
-export const STORES = ['שופרסל אונליין', 'רמי לוי', 'ויקטורי'];
+export const STORES = ['שופרסל אונליין', 'רמי לוי', 'ויקטורי', 'טיב טעם'];
 export const DEFAULT_STORE = STORES[0];
 
 /**

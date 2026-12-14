@@ -77,3 +77,11 @@ describe('/api/match (AI picker for the extension)', () => {
     expect((await createMatchHandler(null)(new Request('http://x', { method: 'GET' }))).status).toBe(405);
   });
 });
+
+describe('multi-store promo formats', () => {
+  it('reads Tiv Taam / Victory "N ב-₪X" as well as Shufersal "N יח\' ב- X ₪"', () => {
+    expect(M.parsePromo('2 ב-₪18.90')).toEqual({ qty: 2, price: 18.9 });
+    expect(M.parsePromo('3 ב-₪20')).toEqual({ qty: 3, price: 20 });
+    expect(M.parsePromo('במבצע! ₪13.90')).toBeNull();
+  });
+});

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "FridgeChef — ממלא עגלה",
-  "version": "0.1.2",
-  "description": "ממלא את העגלה בשופרסל אונליין לפי רשימת הקניות מ־FridgeChef. לא משלם, לא שומר סיסמאות — את בודקת ומשלמת בעצמך.",
+  "version": "0.2.0",
+  "description": "ממלא את העגלה בשופרסל, טיב טעם וויקטורי לפי רשימת הקניות מ־FridgeChef. לא משלם, לא שומר סיסמאות — את בודקת ומשלמת בעצמך.",
   "icons": {
     "16": "icons/16.png",
     "48": "icons/48.png",
@@ -20,7 +20,9 @@
   ],
   "host_permissions": [
     "https://fridgechef-demo-nik7.netlify.app/*",
-    "https://www.shufersal.co.il/*"
+    "https://www.shufersal.co.il/*",
+    "https://www.tivtaam.co.il/*",
+    "https://www.victoryonline.co.il/*"
   ],
   "content_scripts": [
     {
@@ -38,7 +40,8 @@
       ],
       "js": [
         "lib/match.js",
-        "shufersal.js"
+        "stores/shufersal.js",
+        "panel.js"
       ],
       "run_at": "document_idle"
     },
@@ -51,6 +54,28 @@
       ],
       "run_at": "document_idle",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.tivtaam.co.il/*"
+      ],
+      "js": [
+        "lib/match.js",
+        "stores/tivtaam.js",
+        "panel.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.victoryonline.co.il/*"
+      ],
+      "js": [
+        "lib/match.js",
+        "stores/victory.js",
+        "panel.js"
+      ],
+      "run_at": "document_idle"
     }
   ]
 }

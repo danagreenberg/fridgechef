@@ -1,4 +1,4 @@
-/* FridgeChef panel on Shufersal Online.
+/* FridgeChef panel — runs on every supported store site; the site-specific work is in stores/<store>.js (window.FCStore).
    1) searches the site for each item on the approved list (as the shopper, in their own browser)
    2) picks the right product: same product first, then cheapest incl. promos; unclear cases → FridgeChef AI agent
    3) the shopper reviews every choice, then the extension adds them with the site's own add-to-cart
@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var M = window.FCMatch;
-  var SEARCH = '/online/he/search?text=';
+  var STORE = window.FCStore;
   var state = { items: [], rows: [], phase: 'idle', loggedIn: null, note: '' };
   var host, ui;
 
@@ -40,7 +40,7 @@
     var body = '', foot = '';
     if (state.phase === 'idle') {
       body = '<div>' + state.items.length + ' מוצרים מהרשימה שלך מחכים:</div><div class="m">' + state.items.map(function (i) { return esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : ''); }).join(' · ') + '</div>';
-      foot = '<button class="btn" data-a="find">מציאת המוצרים בשופרסל</button>';
+      foot = '<button class="btn" data-a="find">מציאת המוצרים ב' + esc(STORE.name) + '</button>';
     } else if (state.phase === 'finding') {
       body = '<div>מחפש… ' + state.rows.length + ' / ' + state.items.length + '</div>';
     } else {
@@ -59,22 +59,21 @@
         // Guests can add to the cart too (Shufersal asks for a delivery area first) — so this is a hint, not a block.
         foot = '<div class="t"><span>סה״כ משוער</span><b>' + money(total) + '</b></div>' +
           '<button class="btn pop" data-a="add"' + (chosen.length ? '' : ' disabled') + '>הוספת ' + chosen.length + ' מוצרים לעגלה</button>' +
-          (state.loggedIn === false ? '<div class="s">אם שופרסל תבקש לבחור אזור משלוח — בחרי בחלון שלהם וההוספה תמשיך.</div>' : '');
+          '<div class="s">אם ' + esc(STORE.name) + ' תבקש לבחור משלוח או איסוף — בחרי בחלון שלהם וההוספה תמשיך.</div>';
       } else if (state.phase === 'adding') {
-        foot = '<div>מוסיף לעגלה… אם שופרסל מבקשת לבחור כתובת משלוח — בחרי בחלון שלהם.</div>';
+        foot = '<div>מוסיף לעגלה… אם האתר מבקש לבחור משלוח או איסוף — בחרי בחלון שלהם וההוספה תמשיך.</div>';
       } else {
         foot = '<div class="w">' + esc(state.note) + '</div><button class="btn" data-a="close">סגירה</button>';
       }
     }
-    ui.innerHTML = CSS + '<div class="p"><div class="h"><b>Fridge<span>Chef</span> · ממלא עגלה</b><button class="x" data-a="close" aria-label="סגירה">×</button></div>' +
+    ui.innerHTML = CSS + '<div class="p"><div class="h"><b>Fridge<span>Chef</span> · ' + esc(STORE.name) + '</b><button class="x" data-a="close" aria-label="סגירה">×</button></div>' +
       '<div class="b">' + body + '</div><div class="f">' + foot + '<div class="s">התוסף לא משלם ולא שומר סיסמאות. את בודקת ומשלמת בעצמך.</div></div></div>';
   }
 
   function searchItem(term) {
-    return fetch(SEARCH + encodeURIComponent(term), { credentials: 'include' })
-      .then(function (r) { return r.ok ? r.text() : ''; })
-      .then(function (html) { return M.parseSearch(new DOMParser().parseFromString(html, 'text/html')); })
-      .catch(function () { return []; });
+    return STORE.search(term).then(function (cands) {
+      return cands.map(function (c) { return Object.assign({ searchTerm: term }, c); }); // adapters that click on the page re-search before adding
+    }).catch(function () { return []; });
   }
 
   function askAI(rows) {
@@ -123,17 +122,7 @@
   }
 
   function addOne(opt, qty) {
-    return new Promise(function (resolve) {
-      var id = Math.random().toString(36).slice(2);
-      var done = false;
-      function on(e) {
-        if (e.source !== window || !e.data || e.data.fc !== 'add-result' || e.data.id !== id) return;
-        done = true; window.removeEventListener('message', on); resolve(e.data.ok);
-      }
-      window.addEventListener('message', on);
-      window.postMessage({ fc: 'add', id: id, code: opt.code, qty: qty, method: opt.method }, '*');
-      setTimeout(function () { if (!done) { window.removeEventListener('message', on); resolve(false); } }, 60000); // delivery-area modal may need the shopper
-    });
+    return STORE.add(opt, qty).catch(function () { return false; });
   }
 
   function add() {
@@ -151,10 +140,10 @@
     return chain.then(function () {
       state.phase = 'done';
       var failed = state.rows.filter(function (r) { return r.status === 'failed'; }).length;
-      state.note = 'נוספו ' + okCount + ' מוצרים לעגלה.' + (failed ? ' ' + failed + ' לא נוספו — אולי צריך לבחור אזור משלוח או להתחבר לשופרסל, ואז לנסות שוב.' : '') + ' פתחי את העגלה של שופרסל, בדקי ושלמי בעצמך.';
+      state.note = 'נוספו ' + okCount + ' מוצרים לעגלה.' + (failed ? ' ' + failed + ' לא נוספו — אולי צריך לבחור משלוח או איסוף, ואז לנסות שוב.' : '') + ' פתחי את העגלה של ' + STORE.name + ', בדקי ושלמי בעצמך.';
       chrome.storage.local.set(failed ? { results: { at: Date.now(), added: okCount } } : { pending: null, results: { at: Date.now(), added: okCount } }); // keep the list to retry failures
       render();
-      if (window.cartRefresh) try { window.cartRefresh(); } catch (e) {}
+      try { STORE.refresh(); } catch (e) {}
     });
   }
 
