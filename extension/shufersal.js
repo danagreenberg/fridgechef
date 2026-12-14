@@ -56,9 +56,10 @@
       var chosen = state.rows.filter(function (r) { return r.choice >= 0; });
       var total = chosen.reduce(function (s, r) { return s + r.options[r.choice].cost; }, 0);
       if (state.phase === 'review') {
-        foot = (state.loggedIn === false ? '<div class="w">כדי להוסיף לעגלה צריך להתחבר לחשבון שופרסל שלך (למעלה באתר). ההתחברות נעשית רק על ידך.</div><button class="btn" data-a="recheck">התחברתי — בדיקה מחדש</button>' : '') +
-          '<div class="t"><span>סה״כ משוער</span><b>' + money(total) + '</b></div>' +
-          '<button class="btn pop" data-a="add"' + (chosen.length && state.loggedIn !== false ? '' : ' disabled') + '>הוספת ' + chosen.length + ' מוצרים לעגלה</button>';
+        // Guests can add to the cart too (Shufersal asks for a delivery area first) — so this is a hint, not a block.
+        foot = '<div class="t"><span>סה״כ משוער</span><b>' + money(total) + '</b></div>' +
+          '<button class="btn pop" data-a="add"' + (chosen.length ? '' : ' disabled') + '>הוספת ' + chosen.length + ' מוצרים לעגלה</button>' +
+          (state.loggedIn === false ? '<div class="s">אם שופרסל תבקש לבחור אזור משלוח — בחרי בחלון שלהם וההוספה תמשיך.</div>' : '');
       } else if (state.phase === 'adding') {
         foot = '<div>מוסיף לעגלה… אם שופרסל מבקשת לבחור כתובת משלוח — בחרי בחלון שלהם.</div>';
       } else {
@@ -149,8 +150,9 @@
     });
     return chain.then(function () {
       state.phase = 'done';
-      state.note = 'נוספו ' + okCount + ' מוצרים לעגלה. פתחי את העגלה של שופרסל, בדקי ושלמי בעצמך.';
-      chrome.storage.local.set({ pending: null, results: { at: Date.now(), added: okCount } });
+      var failed = state.rows.filter(function (r) { return r.status === 'failed'; }).length;
+      state.note = 'נוספו ' + okCount + ' מוצרים לעגלה.' + (failed ? ' ' + failed + ' לא נוספו — אולי צריך לבחור אזור משלוח או להתחבר לשופרסל, ואז לנסות שוב.' : '') + ' פתחי את העגלה של שופרסל, בדקי ושלמי בעצמך.';
+      chrome.storage.local.set(failed ? { results: { at: Date.now(), added: okCount } } : { pending: null, results: { at: Date.now(), added: okCount } }); // keep the list to retry failures
       render();
       if (window.cartRefresh) try { window.cartRefresh(); } catch (e) {}
     });
