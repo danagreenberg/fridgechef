@@ -2,7 +2,7 @@
    approved shopping list (only names + quantities — no account data). */
 (function () {
   'use strict';
-  document.documentElement.setAttribute('data-fridgechef-ext', '0.1.0');
+  document.documentElement.setAttribute('data-fridgechef-ext', '0.1.1');
   window.addEventListener('message', function (e) {
     if (e.source !== window || !e.data || e.data.fc !== 'cart') return;
     var items = Array.isArray(e.data.items) ? e.data.items : [];
