@@ -44,7 +44,10 @@ button,input{font-family:inherit}
 .photo{position:relative;height:420px;flex-shrink:0;background:var(--dark);overflow:hidden}
 .photo.empty-photo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#CBE0D5;text-align:center;padding:24px}
 .photo.empty-photo svg{width:44px;height:44px;color:var(--pop)}
-.photo img{width:100%;height:100%;object-fit:cover;display:block}
+.photo img,.photo video{width:100%;height:100%;object-fit:cover;display:block}
+.shutter{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);width:68px;height:68px;border-radius:50%;border:4px solid #fff;background:var(--pop);cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 18px rgba(0,0,0,.35);z-index:2}
+.shutter:active{transform:translateX(-50%) scale(.93)}
+.shutter::after{content:'';width:48px;height:48px;border-radius:50%;background:var(--dark);display:block}
 .photo .top{position:absolute;top:18px;right:18px;left:18px;display:flex;justify-content:space-between;align-items:center}
 .pill{background:var(--pop);color:var(--dark);font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px}
 .tag{position:absolute;display:flex;align-items:center;gap:6px;background:#fff;font-size:12px;font-weight:600;padding:4px 10px 4px 8px;border-radius:999px;animation:pop .35s ease both}
@@ -93,6 +96,8 @@ button,input{font-family:inherit}
 .modal{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;z-index:10}
 .modal .box{background:#fff;width:100%;border-radius:22px 22px 0 0;padding:22px 20px 28px;display:flex;flex-direction:column;gap:12px}
 .modal h3{margin:0;font-size:20px}
+.close-x{width:34px;height:34px;border-radius:50%;border:0;background:var(--soft);color:var(--ink);font-size:18px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.back-btn{width:32px;height:32px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .warnbox{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:12px 14px;font-size:14px;font-weight:600}
 .empty{color:var(--muted);text-align:center;padding:20px 0}
 .toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
