@@ -218,7 +218,6 @@ import * as L from './logic.js';
       '<div class="card kpi" style="padding:12px"><b>' + habits + '</b><span class="muted">הצעות מהרגלים</span></div>' +
       '<div class="card kpi" style="padding:12px"><b style="font-size:20px">' + (S.lastSavings != null ? money(S.lastSavings) : '—') + '</b><span class="muted">חיסכון אחרון</span></div></div>' +
       '<button class="rowlink" data-a="tab" data-v="recipes"><span><span class="muted" style="display:block;font-weight:400">רעיון לארוחה?</span>מתכונים ממה שיש במקרר</span>' + IC.chev + '</button>' +
-      '<button class="link" data-a="rebaseline" style="align-self:center">המקרר המלא השתנה? צילום מלאי בסיס מחדש</button>' +
       '</div>' + nav() + '</div>';
   }
 
@@ -412,7 +411,7 @@ import * as L from './logic.js';
         S.baseline = detectedBaseline.map(function (f) { return Object.assign({}, f); });
         S.onboarded = true; S.tab = 'home'; S.photoUrl = null; uploadedImage = null; render(); toast('מלאי הבסיס נשמר');
         saveBaseline(); break;
-      case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; render(); break;
+      case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
       case 'tab': S.tab = v; S.view = null; render(); break;
       case 'openScan': S.view = 'scan'; S.scan = 'camera'; render(); break;
       case 'closeView': S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
@@ -621,7 +620,9 @@ import * as L from './logic.js';
   function openAccountModal() {
     var existing = root.querySelector('.modal');
     if (existing) existing.remove();
-    modal('החשבון ומשק הבית', renderAccountModalBody(), '<button class="btn" data-a="logout">התנתקות מהחשבון</button>');
+    modal('החשבון ומשק הבית', renderAccountModalBody(),
+      '<button class="btn ghost" data-a="rebaseline">עדכון מלאי בסיס (צילום מקרר מלא)</button>' +
+      '<button class="btn" data-a="logout">התנתקות מהחשבון</button>');
     if (authToken) {
       fetch('/api/auth/members', { headers: { authorization: 'Bearer ' + authToken } })
         .then(function (r) { return r.ok ? r.json() : null; })
