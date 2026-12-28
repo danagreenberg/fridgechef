@@ -4,40 +4,7 @@ import * as L from './logic.js';
 (function () {
   'use strict';
 
-  // ---------- Demo data (mirrors the PRD scenarios) ----------
-  var FULL_FRIDGE = [
-    { name: 'חלב 3%', cat: 'חלב וביצים', qty: 2 },
-    { name: 'ביצים L', cat: 'חלב וביצים', qty: 1 },
-    { name: "קוטג' 5%", cat: 'חלב וביצים', qty: 1 },
-    { name: 'גבינה צהובה', cat: 'חלב וביצים', qty: 1 },
-    { name: 'פרמזן', cat: 'חלב וביצים', qty: 1 },
-    { name: 'חמאה', cat: 'חלב וביצים', qty: 1 },
-    { name: 'יוגורט', cat: 'חלב וביצים', qty: 4 },
-    { name: 'עגבניות שרי', cat: 'ירקות ופירות', qty: 1 },
-    { name: 'מלפפונים', cat: 'ירקות ופירות', qty: 6 },
-    { name: 'גזר', cat: 'ירקות ופירות', qty: 1 },
-    { name: 'תפוזים', cat: 'ירקות ופירות', qty: 6 },
-    { name: 'לימון', cat: 'ירקות ופירות', qty: 2 },
-    { name: 'מים מוגזים', cat: 'משקאות', qty: 3 }
-  ];
-  // What the "empty fridge" scan finds (fixed for the demo)
-  var EMPTY_FRIDGE = { "קוטג' 5%": 1, 'פרמזן': 1, 'חמאה': 1, 'מלפפונים': 2, 'לימון': 1, 'מים מוגזים': 1 };
-
-  // Photo tags (percent positions over the demo photo)
-  var TAGS = [
-    { name: 'גבינה צהובה', r: 26, t: 44 },
-    { name: 'עגבניות שרי', r: 21, t: 56 },
-    { name: 'מים מוגזים', r: 67, t: 65 },
-    { name: 'גזר', r: 31, t: 75 },
-    { name: 'תפוזים', r: 15, t: 84 }
-  ];
-
-  // Purchase history for the habit rule: ordered >= 2 times and >= 80% of avg interval passed
-  var HISTORY = [
-    { name: 'נייר סופג', times: 3, avgDays: 14, daysSince: 15 },
-    { name: 'פסטה פנה', times: 2, avgDays: 14, daysSince: 12 },
-    { name: 'קפה שחור', times: 1, avgDays: 0, daysSince: 7 }
-  ];
+  // ---------- Configuration & offline fallbacks ----------
   var HABIT_RATIO = L.HABIT_RATIO;
 
   var RECIPES = [
@@ -89,9 +56,9 @@ import * as L from './logic.js';
   var agentTimer = null;
   var agent = null;
   var uploadedImage = null; // transient in-memory photo only — never saved to localStorage or DB
-  var detectedBaseline = FULL_FRIDGE;
-  var scannedFridge = EMPTY_FRIDGE;
-  var detectSource = 'demo'; // 'vision' when the AI detected the baseline from a real photo
+  var detectedBaseline = [];
+  var scannedFridge = {};
+  var detectSource = 'vision';
 
   function load() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
   function save() { try { var c = Object.assign({}, S, { view: null, photoUrl: null }); localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
@@ -105,7 +72,7 @@ import * as L from './logic.js';
     if (S.scanned) return scannedFridge;
     var m = {}; S.baseline.forEach(function (b) { m[b.name] = b.qty; }); return m;
   }
-  function habitSuggestions() { return L.habitSuggestions(serverHistory || HISTORY, S.list, HABIT_RATIO); }
+  function habitSuggestions() { return L.habitSuggestions(serverHistory || [], S.list, HABIT_RATIO); }
   function invalidateCart() { if (S.cartBuilt || agent) { S.cartBuilt = false; agent = null; clearInterval(agentTimer); } }
   function addItem(name, qty, source) { L.addItem(S.list, name, qty, source); invalidateCart(); }
   function recipeStatus(r) { return L.recipeStatus(r, currentFridge()); }
@@ -119,36 +86,44 @@ import * as L from './logic.js';
     list: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11 M9 12h11 M9 18h11 M4.5 6h.5 M4.5 12h.5 M4.5 18h.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
     cart: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 7H6.3 M9 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M17 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     back: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    chev: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    chev: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    user: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
   };
-  var PHOTO = 'assets/fridge.jpg';
-  var CREDIT = '<span class="credit">Photo: W.carter · CC BY-SA 4.0</span>';
 
   // ---------- Views ----------
   function viewOnboard() {
-    var img = S.photoUrl || PHOTO;
-    var tags = S.onboard === 'done' && detectSource !== 'vision' ? TAGS.map(function (t, i) {
-      return '<span class="tag" style="right:' + t.r + '%;top:' + t.t + '%;animation-delay:' + (i * 0.12) + 's"><i></i>' + esc(t.name) + '</span>';
-    }).join('') : '';
     var sheet;
     if (S.onboard === 'photo') {
-      sheet = '<h2>צלמי את המקרר המלא</h2><p class="muted">ממנו נבנה מלאי הבסיס של הבית.</p>' +
-        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
-        '<button class="btn" data-a="detect">זיהוי המוצרים</button>';
+      sheet = '<h2>צלמי את המקרר המלא</h2><p class="muted">ממנו נבנה את מלאי הבסיס הקבוע של הבית. התמונה לא נשמרת בשרת.</p>' +
+        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">' + (S.photoUrl ? 'החלפת תמונה מהמכשיר' : 'העלאת תמונה של המקרר המלא') + '<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
+        '<button class="btn" data-a="detect"' + (uploadedImage ? '' : ' disabled') + '>זיהוי המוצרים מהתמונה</button>' +
+        '<button class="link" data-a="manualBaseline" style="align-self:center">או הזנת מלאי בסיס ידנית</button>';
     } else if (S.onboard === 'detecting') {
       sheet = '<h2>מזהה מוצרים…</h2><p class="muted">התמונה מעובדת בזיכרון בלבד ולא נשמרת בשרת.</p>';
     } else {
-      sheet = '<h2>' + detectedBaseline.length + ' מוצרים זוהו</h2>' +
-        '<p class="muted" style="margin:0">' + (detectSource === 'vision' ? 'זוהו על ידי AI מהתמונה שלך — התמונה לא נשמרה' : 'נתוני דמו — העלי תמונה כדי לזהות עם AI') + '</p><div class="chips">' +
-        detectedBaseline.map(function (f) { return '<span>' + esc(f.name) + (f.qty > 1 ? ' ×' + f.qty : '') + '</span>'; }).join('') + '</div>' +
-        '<div><div class="muted" style="margin-bottom:6px">רשת</div><div class="chips">' +
+      var chips = detectedBaseline.length
+        ? '<div class="chips">' + detectedBaseline.map(function (f, idx) {
+            return '<span>' + esc(f.name) + (f.qty > 1 ? ' ×' + f.qty : '') +
+              ' <button type="button" data-a="removeBaseItem" data-v="' + idx + '" aria-label="הסרה" style="border:0;background:none;color:var(--muted);cursor:pointer;padding:0 2px;font-weight:700">×</button></span>';
+          }).join('') + '</div>'
+        : '<p class="muted" style="margin:0">עדיין אין מוצרים במלאי הבסיס — הוסיפי פריט למטה או צלמי שוב.</p>';
+      sheet = '<h2>' + detectedBaseline.length + ' מוצרים במלאי הבסיס</h2>' +
+        '<p class="muted" style="margin:0">' + (detectSource === 'vision' ? 'זוהו מהתמונה שלך — ניתן להסיר או להוסיף לפני השמירה.' : 'ניתן להוסיף או להסיר פריטים לפני השמירה.') + '</p>' +
+        chips +
+        '<form class="addrow" data-form="addBase"><input placeholder="הוספת מוצר למלאי הבסיס…" autocomplete="off" style="border:1px solid var(--line)"><button type="submit" aria-label="הוספה">+</button></form>' +
+        '<div><div class="muted" style="margin-bottom:6px">רשת מועדפת</div><div class="chips">' +
         STORES.map(function (s) { return '<button class="mini' + (s === S.store ? ' pop' : '') + '" style="margin:0" data-a="store" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div></div>' +
-        '<button class="btn" data-a="saveBaseline">שמירת מלאי הבסיס</button>';
+        '<button class="btn" data-a="saveBaseline"' + (detectedBaseline.length ? '' : ' disabled') + '>שמירת מלאי הבסיס</button>';
     }
-    return '<div class="screen"><div class="photo"><img src="' + esc(img) + '" alt="מקרר פתוח ומלא">' +
-      '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span><span style="color:#fff;font-size:12px;font-weight:600;direction:ltr">1 / 2</span></div>' +
-      tags + (S.photoUrl ? '' : CREDIT) + (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') +
-      '</div><div class="sheet">' + sheet + '</div></div>';
+    var photoBox = S.photoUrl
+      ? '<div class="photo"><img src="' + esc(S.photoUrl) + '" alt="מקרר פתוח ומלא">' +
+        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span><span style="color:#fff;font-size:12px;font-weight:600;direction:ltr">1 / 2</span></div>' +
+        (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') + '</div>'
+      : '<div class="photo empty-photo" style="height:260px">' +
+        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span><span style="color:#fff;font-size:12px;font-weight:600;direction:ltr">1 / 2</span></div>' +
+        IC.cam + '<div><b style="color:#fff;display:block;font-size:16px">העלי תמונה של המקרר המלא</b><span style="font-size:13px">לזיהוי מוצרי הבסיס של הבית</span></div>' +
+        (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') + '</div>';
+    return '<div class="screen">' + photoBox + '<div class="sheet">' + sheet + '</div></div>';
   }
 
   function viewAuth() {
@@ -179,9 +154,8 @@ import * as L from './logic.js';
   }
 
   function header(title, extra) {
-    var authChip = authUser
-      ? '<button class="chip pop" data-a="openAccount" title="פרטי חשבון">' + esc(authUser.name.split(' ')[0]) + '</button>'
-      : '<button class="chip" data-a="openAuth">התחברות</button>';
+    var profileLabel = authUser ? esc(authUser.name.split(' ')[0]) : 'פרופיל';
+    var authChip = '<button class="chip pop" data-a="openAccount" title="פרופיל והגדרות">' + IC.user + profileLabel + '</button>';
     return '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span><div class="head-actions">' +
       authChip + '<button class="chip" data-a="cycleStore" title="החלפת רשת">' + esc(S.store) + '</button></div></div>' +
       (title ? '<h2>' + title + '</h2>' : '') + (extra || '') + '</header>';
@@ -195,52 +169,65 @@ import * as L from './logic.js';
 
   function viewHome() {
     var habits = habitSuggestions().length;
-    var missingCount = missingItems(S.baseline, scannedFridge).length;
-    var steps = [
-      { t: 'סריקת מקרר', d: S.scanned ? 'נמצאו ' + missingCount + ' חסרים מול מלאי הבסיס' : 'מצלמים את המקרר שהתרוקן', done: S.scanned, a: 'openScan', cta: 'סריקת מקרר' },
-      { t: 'בדיקת הרשימה', d: S.scanned ? S.list.length + ' פריטים · אפשר להוסיף ידנית, מהרגלים וממתכונים' : 'חוסרים, הרגלים ומתכונים ברשימה אחת', done: S.cartBuilt, a: 'tab', v: 'list', cta: 'מעבר לרשימה' },
-      { t: 'סל משתלם ותשלום', d: S.cartBuilt ? 'העגלה מוכנה — מאשרים ומשלמים באתר הרשת' : 'הסוכן ממלא עגלה עם המבצעים, ואת מאשרת', done: false, a: S.cartBuilt ? 'tab' : 'buildCart', v: 'cart', cta: S.cartBuilt ? 'לעגלה המוכנה' : 'בניית סל משתלם' }
-    ];
-    var cur = 0; while (cur < steps.length - 1 && steps[cur].done) cur++;
-    var stepper = steps.map(function (st, i) {
-      var isCur = i === cur, mark = st.done ? '✓' : String(i + 1);
-      return '<div style="display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;' + (isCur ? 'background:var(--pop)' : '') + '">' +
-        '<span style="flex-shrink:0;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;' +
-        (st.done ? 'background:var(--dark);color:var(--pop)' : isCur ? 'background:var(--dark);color:#fff' : 'background:var(--soft);color:var(--muted)') + '">' + mark + '</span>' +
-        '<span style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px;' + (!st.done && !isCur ? 'color:var(--muted)' : '') + '">' + st.t + '</b><span style="font-size:12.5px;color:' + (isCur ? 'var(--dark)' : 'var(--muted)') + '">' + esc(st.d) + '</span></span></div>';
-    }).join('');
-    var c = steps[cur];
-    var cta = '<button class="btn" data-a="' + c.a + '"' + (c.v ? ' data-v="' + c.v + '"' : '') + '>' + c.cta + '</button>';
-    return '<div class="screen">' + header('הקנייה הבאה שלך') + '<div class="scroll">' +
-      '<div class="card" style="display:flex;flex-direction:column;gap:4px;padding:8px">' + stepper + '<div style="padding:8px 4px 4px">' + cta + '</div></div>' +
-      '<div class="kpis" style="grid-template-columns:repeat(3,1fr)">' +
-      '<div class="card kpi" style="padding:12px"><b>' + S.baseline.length + '</b><span class="muted">במלאי הבסיס</span></div>' +
-      '<div class="card kpi" style="padding:12px"><b>' + habits + '</b><span class="muted">הצעות מהרגלים</span></div>' +
-      '<div class="card kpi" style="padding:12px"><b style="font-size:20px">' + (S.lastSavings != null ? money(S.lastSavings) : '—') + '</b><span class="muted">חיסכון אחרון</span></div></div>' +
-      '<button class="rowlink" data-a="tab" data-v="recipes"><span><span class="muted" style="display:block;font-weight:400">רעיון לארוחה?</span>מתכונים ממה שיש במקרר</span>' + IC.chev + '</button>' +
+    var missingCount = S.scanned ? missingItems(S.baseline, scannedFridge).length : null;
+    var greeting = authUser ? 'שלום ' + esc(authUser.name.split(' ')[0]) : 'הקנייה הבאה שלך';
+    return '<div class="screen">' + header(greeting) + '<div class="scroll">' +
+      '<button class="hero" data-a="openScan"><span><b>סריקת מקרר</b><span style="font-size:13.5px;opacity:.85">' +
+      (S.scanned ? 'נמצאו ' + missingCount + ' חסרים מול מלאי הבסיס · סריקה מחדש' : 'צלמי את המקרר הריק כדי לזהות מה חסר') +
+      '</span></span><span class="ico" style="color:var(--pop)">' + IC.cam + '</span></button>' +
+      '<div class="kpis">' +
+      '<div class="card kpi"><b>' + S.baseline.length + '</b><span class="muted">במלאי הבסיס</span></div>' +
+      '<div class="card kpi"><b>' + habits + '</b><span class="muted">הצעות מהרגלים</span></div></div>' +
+      '<button class="rowlink" data-a="tab" data-v="list"><span><span class="muted" style="display:block;font-weight:400">רשימה פעילה</span>' +
+      (S.list.length ? S.list.length + ' פריטים ברשימה' : 'הרשימה ריקה כרגע') + '</span>' + IC.chev + '</button>' +
+      '<button class="rowlink" data-a="tab" data-v="recipes"><span><span class="muted" style="display:block;font-weight:400">מתכונים</span>ממה שיש במקרר</span>' + IC.chev + '</button>' +
+      '<div class="card dark" style="display:flex;justify-content:space-between;align-items:center"><span>חיסכון בקנייה האחרונה</span><b style="color:var(--pop);font-size:20px">' + (S.lastSavings != null ? money(S.lastSavings) : '—') + '</b></div>' +
       '</div>' + nav() + '</div>';
   }
 
   function viewScan() {
     var body = '';
-    var img = S.photoUrl || PHOTO;
     if (S.scan === 'result') {
       var miss = missingItems(S.baseline, scannedFridge);
-      body = '<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>' + miss.length + ' חסרים</h2><span class="muted">מול מלאי הבסיס</span></div>' +
-        '<div>' + miss.map(function (m) { return '<div class="line"><span class="name">' + esc(m.name) + '</span><span class="muted" style="margin-right:auto">חסר ' + m.qty + '</span></div>'; }).join('') + '</div>' +
-        '<button class="btn" data-a="createList">יצירת רשימה</button></div>';
+      var foundKeys = Object.keys(scannedFridge).filter(function (k) { return scannedFridge[k] > 0; });
+      var foundHtml = foundKeys.length
+        ? '<div><div class="muted" style="margin-bottom:6px">זוהו במקרר כרגע (לא ייכנסו לרשימה):</div><div class="chips">' +
+          foundKeys.map(function (k) { return '<span>✓ ' + esc(k) + (scannedFridge[k] > 1 ? ' ×' + scannedFridge[k] : '') + '</span>'; }).join('') + '</div></div>'
+        : '<div class="muted">לא זוהו מוצרים קיימים במקרר.</div>';
+      var missHtml = miss.length
+        ? '<div>' + miss.map(function (m) {
+            var baseItem = S.baseline.filter(function (b) { return b.name === m.name; })[0];
+            var baseQty = baseItem ? baseItem.qty : m.qty;
+            var curQty = Math.max(0, baseQty - m.qty);
+            var status = curQty === 0
+              ? '<span class="badge sub" style="margin-right:auto">נגמר' + (m.qty > 1 ? ' (חסר ' + m.qty + ')' : '') + '</span>'
+              : '<span class="muted" style="margin-right:auto">נשאר ' + curQty + ' מתוך ' + baseQty + ' · חסר ' + m.qty + '</span>';
+            return '<div class="line"><span class="name">' + esc(m.name) + '</span>' + status + '</div>';
+          }).join('') + '</div>'
+        : '<div class="empty" style="padding:12px 0">המקרר מלא — אין פריטים חסרים מול מלאי הבסיס!</div>';
+      body = '<div class="sheet">' + foundHtml +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><h2>' + miss.length + ' חסרים</h2><span class="muted">מול מלאי הבסיס</span></div>' +
+        missHtml +
+        '<button class="btn" data-a="createList"' + (miss.length ? '' : ' disabled') + '>הוספת החסרים לרשימת הקניות</button>' +
+        '<button class="btn ghost" data-a="retake">צילום חוזר</button></div>';
     } else if (S.scan === 'lowq') {
       body = '<div class="sheet"><h2>התמונה חשוכה מדי</h2><div class="warnbox">ציון הביטחון נמוך מ־0.65 — לא מחשבים חוסרים על תמונה כזו. נסי שוב עם יותר אור או קרוב יותר למדף.</div>' +
         '<button class="btn" data-a="retake">צילום חוזר</button></div>';
     } else {
-      body = '<div class="sheet"><h2>מקרר ריק</h2><p class="muted" style="margin:0">צלמי את המקרר לפני קניות. בדמו התוצאה קבועה.</p>' +
-        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
-        '<button class="btn" data-a="doScan">' + (S.scan === 'scanning' ? 'סורק…' : 'צילום וסריקה') + '</button></div>';
+      body = '<div class="sheet"><h2>סריקת מקרר ריק</h2><p class="muted" style="margin:0">צלמי את המקרר לפני קניות — נזהה מה נשאר ונוסיף לרשימה רק את מה שחסר מול מלאי הבסיס.</p>' +
+        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">' + (S.photoUrl ? 'החלפת תמונה מהמכשיר' : 'העלאת תמונה של המקרר הריק') + '<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
+        '<button class="btn" data-a="doScan"' + (uploadedImage ? '' : ' disabled') + '>' + (S.scan === 'scanning' ? 'סורק…' : 'זיהוי מה חסר') + '</button></div>';
     }
-    return '<div class="screen" style="background:var(--dark)"><div class="photo" style="height:400px"><img src="' + esc(img) + '" alt="תצוגת מצלמה" style="opacity:' + (S.darkPhoto ? '.35' : '.85') + '">' +
-      '<div class="top"><span class="pill">סריקת מקרר</span><button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.45)">סגירה</button></div>' +
-      '<span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>' +
-      (S.photoUrl ? '' : CREDIT) + (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>' + body + '</div>';
+    var photoBox = S.photoUrl
+      ? '<div class="photo" style="height:300px"><img src="' + esc(S.photoUrl) + '" alt="תצוגת מצלמה" style="opacity:' + (S.darkPhoto ? '.35' : '.9') + '">' +
+        '<div class="top"><span class="pill">סריקת מקרר ריק</span><button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.45)">סגירה</button></div>' +
+        '<span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>' +
+        (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>'
+      : '<div class="photo empty-photo" style="height:260px">' +
+        '<div class="top"><span class="pill">סריקת מקרר ריק</span><button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.45)">סגירה</button></div>' +
+        IC.cam + '<div><b style="color:#fff;display:block;font-size:16px">העלי תמונה של המקרר הריק</b><span style="font-size:13px">נשווה מול מלאי הבסיס ונמצא מה חסר</span></div>' +
+        (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>';
+    return '<div class="screen" style="background:var(--dark)">' + photoBox + body + '</div>';
   }
 
   function viewRecipes() {
@@ -277,7 +264,7 @@ import * as L from './logic.js';
         '<button class="btn" data-a="buildCart"' + (S.list.length ? '' : ' disabled') + '>בניית סל משתלם</button></div>' + nav() + '</div>';
     }
     if (agent.blocked) {
-      var byCat = L.groupByCategory(S.list, FULL_FRIDGE);
+      var byCat = L.groupByCategory(S.list, S.baseline);
       return '<div class="screen">' + header('סוכן הסל') + '<div class="scroll"><div class="warnbox">אתר הרשת חסם את הגישה האוטומטית. במקום להיתקע — הנה הרשימה מסודרת לפי מחלקות, להעתקה מהירה.</div>' +
         Object.keys(byCat).map(function (c) { return '<div class="card"><b>' + esc(c) + '</b>' + byCat[c].map(function (i) { return '<div class="line"><span class="name">' + esc(i.name) + '</span><span class="muted" style="margin-right:auto">×' + i.qty + '</span></div>'; }).join('') + '</div>'; }).join('') +
         '<button class="btn pop" data-a="copyList">העתקת הרשימה</button><button class="btn ghost" data-a="resetAgent">חזרה</button></div>' + nav() + '</div>';
@@ -381,7 +368,6 @@ import * as L from './logic.js';
       case 'closeAuth': S.view = null; S.authDismissed = true; render(); break;
       case 'guestContinue': S.view = null; S.authDismissed = true; S.authError = null; render(); break;
       case 'openAccount':
-        if (!authUser) break;
         openAccountModal();
         break;
       case 'createInvite': createHouseholdInvite(); break;
@@ -391,32 +377,39 @@ import * as L from './logic.js';
         }
         break;
       case 'logout': doLogout(); break;
+      case 'manualBaseline':
+        detectedBaseline = S.baseline.length ? S.baseline.map(function (b) { return Object.assign({}, b); }) : [];
+        detectSource = 'manual'; S.onboard = 'done'; render(); break;
+      case 'removeBaseItem':
+        detectedBaseline.splice(+v, 1); render(); break;
       case 'detect':
+        if (!uploadedImage) { toast('העלי קודם תמונה של המקרר המלא'); break; }
         S.onboard = 'detecting'; render();
-        var hadPhoto = !!uploadedImage;
         runScan('baseline').then(function (d) {
           uploadedImage = null;
-          if (d.source === 'vision' && d.lowQuality) {
+          if (d.lowQuality) {
             S.onboard = 'photo'; render(); toast('התמונה לא ברורה מספיק — נסי שוב עם יותר אור'); return;
           }
-          if (d.items && d.items.length) detectedBaseline = d.items;
+          detectedBaseline = (d.items || []).slice();
           detectSource = d.source; S.onboard = 'done'; render();
         }).catch(function () {
-          detectedBaseline = FULL_FRIDGE; detectSource = 'demo'; uploadedImage = null; S.onboard = 'done'; render();
-          if (hadPhoto) toast('הזיהוי לא זמין כרגע — מוצגים נתוני דמו');
+          uploadedImage = null; S.onboard = 'photo'; render();
+          toast('הזיהוי האוטומטי לא זמין כרגע — נסי שוב או הזיני ידנית');
         }); break;
       case 'store': S.store = v; render(); break;
       case 'cycleStore': S.store = STORES[(STORES.indexOf(S.store) + 1) % STORES.length]; render(); toast('רשת: ' + S.store); saveBaseline(); break;
       case 'saveBaseline':
+        if (!detectedBaseline.length) { toast('הוסיפי לפחות מוצר אחד למלאי הבסיס'); break; }
         S.baseline = detectedBaseline.map(function (f) { return Object.assign({}, f); });
         S.onboarded = true; S.tab = 'home'; S.photoUrl = null; uploadedImage = null; render(); toast('מלאי הבסיס נשמר');
         saveBaseline(); break;
       case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
       case 'tab': S.tab = v; S.view = null; render(); break;
-      case 'openScan': S.view = 'scan'; S.scan = 'camera'; render(); break;
+      case 'openScan': S.view = 'scan'; S.scan = 'camera'; S.photoUrl = null; uploadedImage = null; render(); break;
       case 'closeView': S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
       case 'doScan':
         if (S.scan === 'scanning') return;
+        if (!uploadedImage) { toast('העלי קודם תמונה של המקרר הריק'); break; }
         S.scan = 'scanning'; render();
         runScan('fridge').then(function (d) {
           uploadedImage = null;
@@ -424,11 +417,10 @@ import * as L from './logic.js';
           var map = {}; (d.items || []).forEach(function (it) { map[it.name] = it.qty; });
           scannedFridge = map; S.scan = 'result'; render();
         }).catch(function () {
-          if (uploadedImage) toast('הזיהוי לא זמין כרגע — מוצגת תוצאת דמו');
-          uploadedImage = null; scannedFridge = EMPTY_FRIDGE;
-          S.scan = L.isLowQuality({ confidence: S.darkPhoto ? 0.41 : 0.91, items: S.darkPhoto ? 1 : 6 }) ? 'lowq' : 'result'; render();
+          uploadedImage = null; S.scan = 'camera'; render();
+          toast('הזיהוי לא זמין כרגע — נסי שוב בעוד רגע');
         }); break;
-      case 'retake': S.darkPhoto = false; S.scan = 'camera'; render(); break;
+      case 'retake': S.darkPhoto = false; S.scan = 'camera'; S.photoUrl = null; uploadedImage = null; render(); break;
       case 'createList':
         missingItems(S.baseline, scannedFridge).forEach(function (m) { addItem(m.name, m.qty, 'מקרר'); });
         S.scanned = true; S.view = null; S.photoUrl = null; S.tab = 'list'; render(); toast('הרשימה נוצרה מהחוסרים'); break;
@@ -480,8 +472,8 @@ import * as L from './logic.js';
       var file = t.files[0];
       if (S.photoUrl) URL.revokeObjectURL(S.photoUrl);
       S.photoUrl = URL.createObjectURL(file);
-      compressImage(S.photoUrl, 1280, 0.8).then(function (img) { uploadedImage = img; })
-        .catch(function () { uploadedImage = null; toast('לא הצלחתי לקרוא את התמונה'); });
+      compressImage(S.photoUrl, 1280, 0.8).then(function (img) { uploadedImage = img; render(); })
+        .catch(function () { uploadedImage = null; render(); toast('לא הצלחתי לקרוא את התמונה'); });
       render(); toast('התמונה נטענה לסריקה');
     }
   });
@@ -494,6 +486,17 @@ import * as L from './logic.js';
     if (e.target.matches('[data-form="joinHousehold"]')) {
       e.preventDefault();
       submitJoinHousehold(e.target);
+      return;
+    }
+    if (e.target.matches('[data-form="addBase"]')) {
+      e.preventDefault();
+      var bInp = e.target.querySelector('input'); var bVal = norm(bInp.value);
+      if (bVal) {
+        var existingBase = detectedBaseline.filter(function (x) { return norm(x.name) === bVal; })[0];
+        if (existingBase) existingBase.qty += 1;
+        else detectedBaseline.push({ name: bVal, cat: 'כללי', qty: 1 });
+        render();
+      }
       return;
     }
     if (!e.target.matches('[data-form="add"]')) return;
@@ -620,7 +623,13 @@ import * as L from './logic.js';
   function openAccountModal() {
     var existing = root.querySelector('.modal');
     if (existing) existing.remove();
-    modal('החשבון ומשק הבית', renderAccountModalBody(),
+    if (!authUser) {
+      modal('הפרופיל שלי', 'מצב אורחת — הנתונים נשמרים במכשיר זה בלבד. התחברי כדי לסנכרן בין מכשירים ולשתף את משק הבית.',
+        '<button class="btn ghost" data-a="rebaseline">עדכון מלאי בסיס (צילום מקרר מלא)</button>' +
+        '<button class="btn" data-a="openAuth">התחברות / הרשמה</button>');
+      return;
+    }
+    modal('הפרופיל ומשק הבית', renderAccountModalBody(),
       '<button class="btn ghost" data-a="rebaseline">עדכון מלאי בסיס (צילום מקרר מלא)</button>' +
       '<button class="btn" data-a="logout">התנתקות מהחשבון</button>');
     if (authToken) {

@@ -7,6 +7,34 @@ export function norm(name) {
   return String(name ?? '').trim().replace(/\s+/g, ' ');
 }
 
+/** Loose normalization for matching Hebrew product variants (geresh, quotes, extra words). */
+function looseNorm(name) {
+  return norm(name).toLowerCase().replace(/[׳'״",.\-()]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Find how many units of `targetName` exist in `current`.
+ * Checks exact key first, then falls back to token-subset matching so
+ * "חלב תנובה 3%" or "חלב" matches baseline "חלב 3%", without confusing
+ * distinct products like "גבינה צהובה" vs "גבינה לבנה".
+ */
+export function findCurrentQty(current, targetName) {
+  if (current[targetName] != null) return current[targetName];
+  const t = looseNorm(targetName);
+  if (!t) return 0;
+  const tWords = t.split(' ');
+  let total = 0;
+  for (const [k, qty] of Object.entries(current)) {
+    const c = looseNorm(k);
+    if (!c) continue;
+    if (c === t) { total += qty; continue; }
+    const cWords = c.split(' ');
+    const [shorter, longer] = tWords.length <= cWords.length ? [tWords, cWords] : [cWords, tWords];
+    if (shorter.every((w) => longer.includes(w))) total += qty;
+  }
+  return total;
+}
+
 /**
  * Full vs. Empty diff: for each baseline item, if Q_curr < Q_base,
  * the difference (Q_base - Q_curr) goes to the shopping list.
@@ -14,7 +42,7 @@ export function norm(name) {
 export function missingItems(baseline, current) {
   const out = [];
   for (const b of baseline) {
-    const cur = current[b.name] || 0;
+    const cur = findCurrentQty(current, b.name);
     if (cur < b.qty) out.push({ name: b.name, qty: b.qty - cur, cat: b.cat });
   }
   return out;
@@ -65,7 +93,7 @@ export function habitSuggestions(history, list, ratio = HABIT_RATIO) {
 
 /** Which recipe ingredients are already in the fridge. */
 export function recipeStatus(recipe, fridge) {
-  return recipe.ing.map((name) => ({ name, have: (fridge[name] || 0) > 0 }));
+  return recipe.ing.map((name) => ({ name, have: findCurrentQty(fridge, name) > 0 }));
 }
 
 /** Only the ingredients that are missing from the fridge. */
