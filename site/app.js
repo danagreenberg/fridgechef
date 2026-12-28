@@ -56,6 +56,8 @@ import * as L from './logic.js';
   var agentTimer = null;
   var agent = null;
   var uploadedImage = null; // transient in-memory photo only — never saved to localStorage or DB
+  var camStream = null;
+  var camState = 'idle'; // 'idle' | 'starting' | 'live' | 'denied' | 'unsupported'
   var detectedBaseline = [];
   var scannedFridge = {};
   var detectSource = 'vision';
@@ -93,11 +95,26 @@ import * as L from './logic.js';
   // ---------- Views ----------
   function viewOnboard() {
     var sheet;
+    var camFailed = camState === 'denied' || camState === 'unsupported';
+    var topAction = S.onboard === 'done'
+      ? '<button class="chip" data-a="backToOnboardPhoto" style="background:rgba(0,0,0,.5)">' + IC.back + ' חזרה לצילום</button>'
+      : (S.baseline.length
+        ? '<button class="chip" data-a="cancelOnboard" aria-label="סגירה" style="background:rgba(0,0,0,.5)">✕ סגירה</button>'
+        : '<button class="chip" data-a="openAuth" aria-label="חזרה" style="background:rgba(0,0,0,.5)">' + IC.back + ' חזרה</button>');
     if (S.onboard === 'photo') {
-      sheet = '<h2>צלמי את המקרר המלא</h2><p class="muted">ממנו נבנה את מלאי הבסיס הקבוע של הבית. התמונה לא נשמרת בשרת.</p>' +
-        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">' + (S.photoUrl ? 'החלפת תמונה מהמכשיר' : 'העלאת תמונה של המקרר המלא') + '<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
-        '<button class="btn" data-a="detect"' + (uploadedImage ? '' : ' disabled') + '>זיהוי המוצרים מהתמונה</button>' +
-        '<button class="link" data-a="manualBaseline" style="align-self:center">או הזנת מלאי בסיס ידנית</button>';
+      if (S.photoUrl) {
+        sheet = '<h2>התמונה מוכנה לזיהוי</h2><p class="muted">התמונה מעובדת בזיכרון בלבד ולא נשמרת בשרת.</p>' +
+          '<button class="btn" data-a="detect"' + (uploadedImage ? '' : ' disabled') + '>זיהוי המוצרים מהתמונה</button>' +
+          '<button class="btn ghost" data-a="retakePhoto">צילום מחדש</button>';
+      } else {
+        sheet = '<h2>צלמי את המקרר המלא</h2><p class="muted">' +
+          (camFailed ? 'אין גישה למצלמה כרגע — אפשר לאשר הרשאה או להעלות תמונה מהמכשיר.' : 'כווני את המצלמה למקרר המלא ולחצי לצילום.') + '</p>' +
+          (camFailed
+            ? '<button class="btn pop" data-a="retryCamera">פתיחת מצלמה מחדש</button>'
+            : '<button class="btn pop" data-a="capturePhoto"' + (camState === 'live' ? '' : ' disabled') + '>' + (camState === 'live' ? 'צילום תמונה' : 'פותח מצלמה…') + '</button>') +
+          '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">או העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
+          '<button class="link" data-a="manualBaseline" style="align-self:center">או הזנת מלאי בסיס ידנית</button>';
+      }
     } else if (S.onboard === 'detecting') {
       sheet = '<h2>מזהה מוצרים…</h2><p class="muted">התמונה מעובדת בזיכרון בלבד ולא נשמרת בשרת.</p>';
     } else {
@@ -115,14 +132,23 @@ import * as L from './logic.js';
         STORES.map(function (s) { return '<button class="mini' + (s === S.store ? ' pop' : '') + '" style="margin:0" data-a="store" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div></div>' +
         '<button class="btn" data-a="saveBaseline"' + (detectedBaseline.length ? '' : ' disabled') + '>שמירת מלאי הבסיס</button>';
     }
-    var photoBox = S.photoUrl
-      ? '<div class="photo"><img src="' + esc(S.photoUrl) + '" alt="מקרר פתוח ומלא">' +
-        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span><span style="color:#fff;font-size:12px;font-weight:600;direction:ltr">1 / 2</span></div>' +
-        (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') + '</div>'
-      : '<div class="photo empty-photo" style="height:260px">' +
-        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span><span style="color:#fff;font-size:12px;font-weight:600;direction:ltr">1 / 2</span></div>' +
+    var photoBox;
+    if (S.photoUrl) {
+      photoBox = '<div class="photo"><img src="' + esc(S.photoUrl) + '" alt="מקרר פתוח ומלא">' +
+        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span>' + topAction + '</div>' +
+        (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') + '</div>';
+    } else if (S.onboard === 'photo' && !camFailed) {
+      photoBox = '<div class="photo" style="height:360px"><video data-cam autoplay playsinline muted></video>' +
+        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span>' + topAction + '</div>' +
+        '<span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>' +
+        (camState === 'live' ? '<button class="shutter" data-a="capturePhoto" aria-label="צילום תמונה"></button>' : '<div class="scanning">פותח מצלמה…</div>') +
+        '</div>';
+    } else {
+      photoBox = '<div class="photo empty-photo" style="height:220px">' +
+        '<div class="top"><span class="pill">מקרר מלא · מלאי בסיס</span>' + topAction + '</div>' +
         IC.cam + '<div><b style="color:#fff;display:block;font-size:16px">העלי תמונה של המקרר המלא</b><span style="font-size:13px">לזיהוי מוצרי הבסיס של הבית</span></div>' +
         (S.onboard === 'detecting' ? '<div class="scanning">מזהה…</div>' : '') + '</div>';
+    }
     return '<div class="screen">' + photoBox + '<div class="sheet">' + sheet + '</div></div>';
   }
 
@@ -137,7 +163,7 @@ import * as L from './logic.js';
       : '';
     return '<div class="screen">' +
       '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span>' +
-      (S.onboarded ? '<button class="chip" type="button" data-a="closeAuth">חזרה</button>' : '') +
+      '<button class="chip" type="button" data-a="closeAuth" aria-label="סגירה">✕ סגירה</button>' +
       '</div><h2>' + (isReg ? 'יצירת חשבון חדש' : 'ברוכה הבאה') + '</h2>' +
       '<p style="margin:0;font-size:13px;color:#CBE0D5">סנכרון רשימת הקניות, מלאי הבסיס וההרגלים בין כל המכשירים.</p>' +
       seg + '</header>' +
@@ -156,9 +182,12 @@ import * as L from './logic.js';
   function header(title, extra) {
     var profileLabel = authUser ? esc(authUser.name.split(' ')[0]) : 'פרופיל';
     var authChip = '<button class="chip pop" data-a="openAccount" title="פרופיל והגדרות">' + IC.user + profileLabel + '</button>';
+    var backBtn = S.tab !== 'home'
+      ? '<button class="back-btn" data-a="tab" data-v="home" aria-label="חזרה למסך הבית">' + IC.back + '</button>'
+      : '';
     return '<header class="head"><div class="row"><span class="brand">Fridge<span>Chef</span></span><div class="head-actions">' +
       authChip + '<button class="chip" data-a="cycleStore" title="החלפת רשת">' + esc(S.store) + '</button></div></div>' +
-      (title ? '<h2>' + title + '</h2>' : '') + (extra || '') + '</header>';
+      (title ? '<div style="display:flex;align-items:center;gap:10px">' + backBtn + '<h2>' + title + '</h2></div>' : '') + (extra || '') + '</header>';
   }
   function nav() {
     var tabs = [['home', 'בית', IC.home], ['recipes', 'מתכונים', IC.book], ['list', 'רשימה', IC.list], ['cart', 'סל', IC.cart]];
@@ -214,19 +243,40 @@ import * as L from './logic.js';
       body = '<div class="sheet"><h2>התמונה חשוכה מדי</h2><div class="warnbox">ציון הביטחון נמוך מ־0.65 — לא מחשבים חוסרים על תמונה כזו. נסי שוב עם יותר אור או קרוב יותר למדף.</div>' +
         '<button class="btn" data-a="retake">צילום חוזר</button></div>';
     } else {
-      body = '<div class="sheet"><h2>סריקת מקרר ריק</h2><p class="muted" style="margin:0">צלמי את המקרר לפני קניות — נזהה מה נשאר ונוסיף לרשימה רק את מה שחסר מול מלאי הבסיס.</p>' +
-        '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">' + (S.photoUrl ? 'החלפת תמונה מהמכשיר' : 'העלאת תמונה של המקרר הריק') + '<input type="file" accept="image/*" capture="environment" data-upload hidden></label>' +
-        '<button class="btn" data-a="doScan"' + (uploadedImage ? '' : ' disabled') + '>' + (S.scan === 'scanning' ? 'סורק…' : 'זיהוי מה חסר') + '</button></div>';
+      var camFailed = camState === 'denied' || camState === 'unsupported';
+      if (S.photoUrl) {
+        body = '<div class="sheet"><h2>התמונה מוכנה לסריקה</h2><p class="muted" style="margin:0">נשווה את מה שרואים במקרר מול מלאי הבסיס ונציג רק את מה שחסר.</p>' +
+          '<button class="btn" data-a="doScan"' + (uploadedImage ? '' : ' disabled') + '>' + (S.scan === 'scanning' ? 'סורק…' : 'זיהוי מה חסר') + '</button>' +
+          '<button class="btn ghost" data-a="retakePhoto">צילום מחדש</button></div>';
+      } else {
+        body = '<div class="sheet"><h2>סריקת מקרר ריק</h2><p class="muted" style="margin:0">' +
+          (camFailed ? 'אין גישה למצלמה כרגע — אפשר לאשר הרשאה או להעלות תמונה מהמכשיר.' : 'כווני את המצלמה למקרר הריק ולחצי לצילום.') + '</p>' +
+          (camFailed
+            ? '<button class="btn pop" data-a="retryCamera">פתיחת מצלמה מחדש</button>'
+            : '<button class="btn pop" data-a="capturePhoto"' + (camState === 'live' ? '' : ' disabled') + '>' + (camState === 'live' ? 'צילום תמונה' : 'פותח מצלמה…') + '</button>') +
+          '<label class="btn ghost" style="display:flex;align-items:center;justify-content:center;cursor:pointer">או העלאת תמונה מהמכשיר<input type="file" accept="image/*" capture="environment" data-upload hidden></label></div>';
+      }
     }
-    var photoBox = S.photoUrl
-      ? '<div class="photo" style="height:300px"><img src="' + esc(S.photoUrl) + '" alt="תצוגת מצלמה" style="opacity:' + (S.darkPhoto ? '.35' : '.9') + '">' +
-        '<div class="top"><span class="pill">סריקת מקרר ריק</span><button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.45)">סגירה</button></div>' +
+    var scanCamFailed = camState === 'denied' || camState === 'unsupported';
+    var closeBtn = '<button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.5)">✕ סגירה</button>';
+    var photoBox;
+    if (S.photoUrl) {
+      photoBox = '<div class="photo" style="height:300px"><img src="' + esc(S.photoUrl) + '" alt="תצוגת מצלמה" style="opacity:' + (S.darkPhoto ? '.35' : '.9') + '">' +
+        '<div class="top"><span class="pill">סריקת מקרר ריק</span>' + closeBtn + '</div>' +
         '<span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>' +
-        (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>'
-      : '<div class="photo empty-photo" style="height:260px">' +
-        '<div class="top"><span class="pill">סריקת מקרר ריק</span><button class="chip" data-a="closeView" aria-label="סגירה" style="background:rgba(0,0,0,.45)">סגירה</button></div>' +
+        (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>';
+    } else if (S.scan === 'camera' && !scanCamFailed) {
+      photoBox = '<div class="photo" style="height:380px"><video data-cam autoplay playsinline muted></video>' +
+        '<div class="top"><span class="pill">סריקת מקרר ריק</span>' + closeBtn + '</div>' +
+        '<span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>' +
+        (camState === 'live' ? '<button class="shutter" data-a="capturePhoto" aria-label="צילום תמונה"></button>' : '<div class="scanning">פותח מצלמה…</div>') +
+        '</div>';
+    } else {
+      photoBox = '<div class="photo empty-photo" style="height:220px">' +
+        '<div class="top"><span class="pill">סריקת מקרר ריק</span>' + closeBtn + '</div>' +
         IC.cam + '<div><b style="color:#fff;display:block;font-size:16px">העלי תמונה של המקרר הריק</b><span style="font-size:13px">נשווה מול מלאי הבסיס ונמצא מה חסר</span></div>' +
         (S.scan === 'scanning' ? '<div class="scanning">סורק…</div>' : '') + '</div>';
+    }
     return '<div class="screen" style="background:var(--dark)">' + photoBox + body + '</div>';
   }
 
@@ -293,6 +343,67 @@ import * as L from './logic.js';
   // ---------- Render ----------
   var root = document.getElementById('app');
   var toastTimer = null;
+  function wantsCamera() {
+    if (S.photoUrl || S.view === 'auth' || (!authUser && !S.authDismissed)) return false;
+    if (!S.onboarded) return S.onboard === 'photo';
+    return S.view === 'scan' && S.scan === 'camera';
+  }
+  function stopCamera() {
+    if (camStream) {
+      camStream.getTracks().forEach(function (t) { t.stop(); });
+      camStream = null;
+    }
+    if (camState === 'live' || camState === 'starting') camState = 'idle';
+  }
+  function attachCamera() {
+    var v = root.querySelector('video[data-cam]');
+    if (v && camStream) {
+      if (v.srcObject !== camStream) v.srcObject = camStream;
+      v.play().catch(function () {});
+    }
+  }
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      camState = 'unsupported'; render(); return;
+    }
+    camState = 'starting';
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(function (stream) {
+        if (!wantsCamera()) {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          camState = 'idle';
+          return;
+        }
+        camStream = stream;
+        camState = 'live';
+        render();
+      }).catch(function () {
+        camStream = null;
+        camState = 'denied';
+        if (wantsCamera()) render();
+      });
+  }
+  function syncCamera() {
+    if (!wantsCamera()) { stopCamera(); return; }
+    if (camStream) { attachCamera(); return; }
+    if (camState === 'idle') startCamera();
+  }
+  function captureFromCamera() {
+    var v = root.querySelector('video[data-cam]');
+    if (!v || !v.videoWidth || !v.videoHeight) { toast('המצלמה עדיין נטענת — נסי שוב בעוד רגע'); return; }
+    var k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+    var c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    var data = c.toDataURL('image/jpeg', 0.8);
+    if (S.photoUrl && S.photoUrl.indexOf('blob:') === 0) URL.revokeObjectURL(S.photoUrl);
+    S.photoUrl = data;
+    uploadedImage = { base64: data.slice(data.indexOf(',') + 1), mimeType: 'image/jpeg' };
+    stopCamera();
+    render();
+    toast('התמונה צולמה');
+  }
+
   function render() {
     var html;
     if (S.view === 'auth' || (!authUser && !S.authDismissed)) html = viewAuth();
@@ -300,6 +411,7 @@ import * as L from './logic.js';
     else if (S.view === 'scan') html = viewScan();
     else html = { home: viewHome, recipes: viewRecipes, list: viewList, cart: viewCart }[S.tab]();
     root.innerHTML = html;
+    syncCamera();
     save();
     scheduleSync();
   }
@@ -310,8 +422,8 @@ import * as L from './logic.js';
   }
   function modal(title, body, actions) {
     var m = document.createElement('div'); m.className = 'modal';
-    m.innerHTML = '<div class="box" role="dialog" aria-modal="true"><h3>' + title + '</h3><p class="muted" style="margin:0;font-size:14px;line-height:1.55">' + body + '</p>' + actions + '<button class="btn ghost" data-close>סגירה</button></div>';
-    m.addEventListener('click', function (e) { if (e.target === m || e.target.hasAttribute('data-close')) m.remove(); });
+    m.innerHTML = '<div class="box" role="dialog" aria-modal="true"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>' + title + '</h3><button type="button" class="close-x" data-close aria-label="סגירה">✕</button></div><p class="muted" style="margin:0;font-size:14px;line-height:1.55">' + body + '</p>' + actions + '<button class="btn ghost" data-close>סגירה</button></div>';
+    m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) m.remove(); });
     root.appendChild(m);
   }
 
@@ -403,13 +515,23 @@ import * as L from './logic.js';
         S.baseline = detectedBaseline.map(function (f) { return Object.assign({}, f); });
         S.onboarded = true; S.tab = 'home'; S.photoUrl = null; uploadedImage = null; render(); toast('מלאי הבסיס נשמר');
         saveBaseline(); break;
-      case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
+      case 'capturePhoto': captureFromCamera(); break;
+      case 'retakePhoto':
+        if (S.photoUrl && S.photoUrl.indexOf('blob:') === 0) URL.revokeObjectURL(S.photoUrl);
+        S.photoUrl = null; uploadedImage = null; camState = 'idle'; render(); break;
+      case 'retryCamera': camState = 'idle'; render(); break;
+      case 'backToOnboardPhoto':
+        if (S.photoUrl && S.photoUrl.indexOf('blob:') === 0) URL.revokeObjectURL(S.photoUrl);
+        S.onboard = 'photo'; S.photoUrl = null; uploadedImage = null; camState = 'idle'; render(); break;
+      case 'cancelOnboard':
+        stopCamera(); S.onboarded = true; S.photoUrl = null; uploadedImage = null; render(); break;
+      case 'rebaseline': S.onboarded = false; S.onboard = 'photo'; S.scanned = false; S.view = null; S.photoUrl = null; uploadedImage = null; camState = 'idle'; render(); break;
       case 'tab': S.tab = v; S.view = null; render(); break;
-      case 'openScan': S.view = 'scan'; S.scan = 'camera'; S.photoUrl = null; uploadedImage = null; render(); break;
-      case 'closeView': S.view = null; S.photoUrl = null; uploadedImage = null; render(); break;
+      case 'openScan': S.view = 'scan'; S.scan = 'camera'; S.photoUrl = null; uploadedImage = null; camState = 'idle'; render(); break;
+      case 'closeView': S.view = null; S.photoUrl = null; uploadedImage = null; stopCamera(); render(); break;
       case 'doScan':
         if (S.scan === 'scanning') return;
-        if (!uploadedImage) { toast('העלי קודם תמונה של המקרר הריק'); break; }
+        if (!uploadedImage) { toast('צלמי או העלי קודם תמונה של המקרר הריק'); break; }
         S.scan = 'scanning'; render();
         runScan('fridge').then(function (d) {
           uploadedImage = null;
@@ -417,10 +539,10 @@ import * as L from './logic.js';
           var map = {}; (d.items || []).forEach(function (it) { map[it.name] = it.qty; });
           scannedFridge = map; S.scan = 'result'; render();
         }).catch(function () {
-          uploadedImage = null; S.scan = 'camera'; render();
+          uploadedImage = null; S.scan = 'camera'; camState = 'idle'; render();
           toast('הזיהוי לא זמין כרגע — נסי שוב בעוד רגע');
         }); break;
-      case 'retake': S.darkPhoto = false; S.scan = 'camera'; S.photoUrl = null; uploadedImage = null; render(); break;
+      case 'retake': S.darkPhoto = false; S.scan = 'camera'; S.photoUrl = null; uploadedImage = null; camState = 'idle'; render(); break;
       case 'createList':
         missingItems(S.baseline, scannedFridge).forEach(function (m) { addItem(m.name, m.qty, 'מקרר'); });
         S.scanned = true; S.view = null; S.photoUrl = null; S.tab = 'list'; render(); toast('הרשימה נוצרה מהחוסרים'); break;
