@@ -19,9 +19,9 @@ function looseNorm(name) {
  * distinct products like "גבינה צהובה" vs "גבינה לבנה".
  */
 export function findCurrentQty(current, targetName) {
-  if (current[targetName] != null) return current[targetName];
   const t = looseNorm(targetName);
   if (!t) return 0;
+  if (current[targetName] != null) return current[targetName];
   const tWords = t.split(' ');
   let total = 0;
   for (const [k, qty] of Object.entries(current)) {
