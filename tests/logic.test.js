@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  norm, missingItems, findItem, addItem, removeItem, habitSuggestions,
+  norm, findCurrentQty, missingItems, findItem, addItem, removeItem, habitSuggestions,
   recipeStatus, missingIngredients, lineCost, bestDeal, totalSavings,
   groupByCategory, listToText, isLowQuality, HABIT_RATIO
 } from '../site/logic.js';
@@ -32,6 +32,20 @@ describe('missingItems — full vs. empty diff', () => {
   });
   it('treats an empty fridge as missing everything', () => {
     expect(missingItems(baseline, {})).toHaveLength(3);
+  });
+  it('matches general/brand/punctuation variants without marking existing items as missing', () => {
+    const base = [
+      { name: 'חלב 3%', cat: 'חלב וביצים', qty: 2 },
+      { name: "קוטג' 5%", cat: 'חלב וביצים', qty: 1 },
+      { name: 'גבינה צהובה', cat: 'חלב וביצים', qty: 1 }
+    ];
+    const cur = { 'חלב תנובה 3%': 1, 'קוטג׳ 5%': 1, 'גבינה לבנה': 1, '': 5 };
+    expect(missingItems(base, cur)).toEqual([
+      { name: 'חלב 3%', qty: 1, cat: 'חלב וביצים' },
+      { name: 'גבינה צהובה', qty: 1, cat: 'חלב וביצים' }
+    ]);
+    expect(findCurrentQty({ 'חלב': 2 }, 'חלב 3%')).toBe(2);
+    expect(findCurrentQty(cur, '')).toBe(0);
   });
 });
 

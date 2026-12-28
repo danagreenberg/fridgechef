@@ -27,7 +27,7 @@ button,input{font-family:inherit}
 .head h2{margin:0;font-size:24px;font-weight:800}
 .brand{direction:ltr;font-weight:800;font-size:18px}
 .brand span{color:var(--pop)}
-.chip{background:rgba(255,255,255,.12);font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;color:#fff;border:0}
+.chip{background:rgba(255,255,255,.12);font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;color:#fff;border:0;display:inline-flex;align-items:center;gap:5px;cursor:pointer}
 .card{background:#fff;border-radius:16px;padding:14px 16px}
 .card.dark{background:var(--dark);color:#fff}
 .muted{color:var(--muted);font-size:13px}
@@ -42,6 +42,8 @@ button,input{font-family:inherit}
 .hero .ico{width:56px;height:56px;border-radius:16px;background:var(--dark);display:flex;align-items:center;justify-content:center}
 .rowlink{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:#fff;border-radius:16px;padding:16px;cursor:pointer;text-align:right;font-size:16px;font-weight:700;color:var(--ink)}
 .photo{position:relative;height:420px;flex-shrink:0;background:var(--dark);overflow:hidden}
+.photo.empty-photo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#CBE0D5;text-align:center;padding:24px}
+.photo.empty-photo svg{width:44px;height:44px;color:var(--pop)}
 .photo img{width:100%;height:100%;object-fit:cover;display:block}
 .photo .top{position:absolute;top:18px;right:18px;left:18px;display:flex;justify-content:space-between;align-items:center}
 .pill{background:var(--pop);color:var(--dark);font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px}
